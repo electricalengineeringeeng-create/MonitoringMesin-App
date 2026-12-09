@@ -193,23 +193,23 @@ export function UserAccessView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
             Manajemen Pengguna, RBAC & Audit Log
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Kontrol peran Manager, Supervisor, Teknisi, Staff & Operator serta jejak audit aktivitas
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {canViewAudit && (
-            <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <div className="inline-flex items-center p-1 rounded-xl surface-glass border border-slate-200/80 dark:border-slate-700/80">
               <button
                 type="button"
                 onClick={() => setSubTab('rbac')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                   subTab === 'rbac'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -219,9 +219,9 @@ export function UserAccessView({
               <button
                 type="button"
                 onClick={() => setSubTab('audit')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                   subTab === 'audit'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -234,7 +234,7 @@ export function UserAccessView({
           <button
             type="button"
             onClick={onRequestPush}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-indigo-300 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors"
           >
             <BellRing className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             {pushPermission === 'granted'
@@ -247,8 +247,8 @@ export function UserAccessView({
       </div>
 
       {subTab === 'audit' && canViewAudit ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden shadow-sm">
+          <div className="px-5 py-4 border-b border-slate-200/70 dark:border-slate-800/70 bg-gradient-to-r from-indigo-50/50 via-transparent to-cyan-50/50 dark:from-indigo-950/30 dark:via-transparent dark:to-cyan-950/20 flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -337,23 +337,25 @@ export function UserAccessView({
       ) : (
         <>
           {/* Notification Escalation Settings (PWA Push, WhatsApp & Email) */}
-          <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+          <div className="p-5 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/50 surface-glass bg-gradient-to-br from-indigo-50/60 via-white/80 to-cyan-50/60 dark:from-indigo-950/35 dark:via-slate-900/80 dark:to-cyan-950/25 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <BellRing className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-white flex items-center justify-center shrink-0">
+                    <BellRing className="w-4 h-4" />
+                  </span>
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Eskalasi Notifikasi Darurat (Push PWA, WhatsApp & Email)
                   </h2>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                   Atur nomor WhatsApp PIC dan email eskalasi untuk peringatan kondisi mesin kritis di Dasbor Analitik.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleTestPush}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors shrink-0"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-gradient-to-r from-indigo-50/90 to-sky-50/90 dark:from-indigo-950/50 dark:to-sky-950/40 hover:brightness-95 text-xs font-semibold text-indigo-700 dark:text-indigo-300 transition-all shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 Uji Push & Alarm
@@ -361,7 +363,7 @@ export function UserAccessView({
             </div>
 
             {pushTestStatus && (
-              <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 px-3 py-2 rounded-lg">
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 px-3 py-2 rounded-xl">
                 {pushTestStatus}
               </p>
             )}
@@ -379,7 +381,7 @@ export function UserAccessView({
                     setEscalation((prev) => ({ ...prev, whatsappNumber: e.target.value }))
                   }
                   placeholder="Contoh: 081234567890 atau 62812..."
-                  className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm"
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm"
                 />
               </div>
 
@@ -395,7 +397,7 @@ export function UserAccessView({
                     setEscalation((prev) => ({ ...prev, escalationEmail: e.target.value }))
                   }
                   placeholder="Contoh: maintenance@pabrik.co.id"
-                  className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm"
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm"
                 />
               </div>
 
@@ -416,7 +418,7 @@ export function UserAccessView({
                 </label>
                 <button
                   type="submit"
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors shrink-0"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl grad-btn-primary text-white text-xs font-semibold shrink-0"
                 >
                   {escalationSaved ? (
                     <>
@@ -438,10 +440,10 @@ export function UserAccessView({
               return (
                 <div
                   key={r}
-                  className={`p-4 rounded-xl border bg-white dark:bg-slate-900 ${
+                  className={`p-4 rounded-2xl border surface-glass ${
                     isMe
-                      ? 'border-indigo-500 dark:border-indigo-500'
-                      : 'border-slate-200 dark:border-slate-800'
+                      ? 'border-indigo-400/80 dark:border-indigo-500/80 bg-gradient-to-br from-indigo-50/80 via-white/85 to-cyan-50/70 dark:from-indigo-950/45 dark:via-slate-900/80 dark:to-cyan-950/35 shadow-sm'
+                      : 'border-slate-200/80 dark:border-slate-800/80'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2 gap-2">
@@ -456,13 +458,13 @@ export function UserAccessView({
                       )}
                     </div>
                     {isMe && (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                         <Check className="w-3.5 h-3.5" />
                         Peran Anda
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {ROLE_DESCRIPTIONS[r]}
                   </p>
                 </div>
@@ -471,8 +473,8 @@ export function UserAccessView({
           </div>
 
           {/* Team Access Control Table */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden shadow-sm">
+            <div className="px-5 py-4 border-b border-slate-200/70 dark:border-slate-800/70 bg-gradient-to-r from-indigo-50/50 via-transparent to-cyan-50/50 dark:from-indigo-950/30 dark:via-transparent dark:to-cyan-950/20 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
                   <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
@@ -764,8 +766,8 @@ export function UserAccessView({
           </div>
 
           {/* Granular RBAC Matrix */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden shadow-sm">
+            <div className="px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-800/70 bg-gradient-to-r from-indigo-50/50 via-transparent to-cyan-50/50 dark:from-indigo-950/30 dark:via-transparent dark:to-cyan-950/20">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Matriks Kewenangan per Role
               </h2>

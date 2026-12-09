@@ -248,10 +248,10 @@ export function DamageReportsView({
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
             Laporan Kerusakan Real-Time (E2EE)
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Lampiran foto lapangan, enkripsi AES-256 per divisi, durasi MTTR, & pemakaian suku cadang otomatis
           </p>
         </div>
@@ -260,7 +260,7 @@ export function DamageReportsView({
           <button
             type="button"
             onClick={openKeyDialog}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-gradient-to-r from-amber-50/80 to-orange-50/70 dark:from-amber-950/35 dark:to-orange-950/30 hover:brightness-95 text-xs font-medium text-amber-800 dark:text-amber-200 transition-all"
           >
             <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
             <span className="hidden sm:inline">Kunci Enkripsi E2EE</span>
@@ -271,7 +271,7 @@ export function DamageReportsView({
             type="button"
             disabled={machines.length === 0}
             onClick={() => setShowCreateModal(true)}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-medium transition-colors"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-xl grad-btn-rose disabled:opacity-50 text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" />
             <span>Buat Laporan</span>
@@ -280,7 +280,7 @@ export function DamageReportsView({
       </div>
 
       {reports.length === 0 ? (
-        <div className="p-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center">
+        <div className="p-12 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-center">
           <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-3" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
             Belum ada laporan kerusakan yang tercatat.
@@ -297,10 +297,10 @@ export function DamageReportsView({
             return (
               <div
                 key={report.id}
-                className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:flex-row gap-5"
+                className="p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm flex flex-col lg:flex-row gap-5"
               >
                 {report.photoDataUrl ? (
-                  <div className="w-full lg:w-52 h-40 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shrink-0 relative">
+                  <div className="w-full lg:w-52 h-40 rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-800/80 bg-slate-100 dark:bg-slate-800 shrink-0 relative">
                     <img
                       src={report.photoDataUrl}
                       alt={`Foto kerusakan ${report.machineName}`}
@@ -358,7 +358,7 @@ export function DamageReportsView({
                       {report.title}
                     </h3>
 
-                    <div className="mt-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-700 dark:text-slate-200">
+                    <div className="mt-2 p-3 rounded-xl border border-emerald-200/70 dark:border-emerald-900/50 bg-gradient-to-r from-emerald-50/75 via-teal-50/50 to-cyan-50/60 dark:from-emerald-950/35 dark:via-slate-900/70 dark:to-cyan-950/25 text-sm text-slate-700 dark:text-slate-200">
                       <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 mb-1">
                         <Lock className="w-3.5 h-3.5" />
                         <span>Catatan Teknis Terenkripsi End-to-End (AES-256-GCM)</span>
@@ -389,7 +389,7 @@ export function DamageReportsView({
                   </div>
 
                   {canHandleReports && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/70">
                       <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                         {(['open', 'in_progress', 'resolved', 'closed'] as const).map((nextSt) => (
                           <button
@@ -407,10 +407,10 @@ export function DamageReportsView({
                                 onUpdateStatus(report.id, nextSt, userProfile.displayName);
                               }
                             }}
-                            className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                            className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                               report.status === nextSt
-                                ? 'bg-indigo-600 text-white'
-                                : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40'
+                                ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                                : 'border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-indigo-50/70 dark:hover:bg-slate-800 disabled:opacity-40'
                             }`}
                           >
                             {STATUS_LABEL[nextSt]}
@@ -439,8 +439,8 @@ export function DamageReportsView({
 
       {/* Create Report Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-rose-600" />
@@ -594,7 +594,7 @@ export function DamageReportsView({
                 <button
                   type="submit"
                   disabled={submitting || compressing}
-                  className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-medium"
+                  className="px-4 py-2 rounded-xl grad-btn-rose disabled:opacity-50 text-white text-sm font-semibold"
                 >
                   {submitting ? 'Mengenkripsi & Mengirim...' : 'Kirim Laporan Real-Time'}
                 </button>
@@ -606,8 +606,8 @@ export function DamageReportsView({
 
       {/* Resolve & Spare Part Consumption Modal */}
       {resolveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <Wrench className="w-5 h-5 text-emerald-600" />
@@ -703,7 +703,7 @@ export function DamageReportsView({
                 <button
                   type="submit"
                   disabled={resolving}
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold"
+                  className="px-4 py-2 rounded-xl grad-btn-emerald disabled:opacity-50 text-white text-xs font-semibold"
                 >
                   {resolving ? 'Menyimpan...' : 'Simpan & Selesaikan'}
                 </button>
@@ -715,8 +715,8 @@ export function DamageReportsView({
 
       {/* E2EE Passphrase Modal (Global + Per-Division) */}
       {showKeyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                 Konfigurasi Kunci E2EE (Fasilitas & Per Divisi)
@@ -765,14 +765,14 @@ export function DamageReportsView({
               <button
                 type="button"
                 onClick={() => setShowKeyModal(false)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
               >
                 Tutup
               </button>
               <button
                 type="button"
                 onClick={handleSaveKey}
-                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+                className="px-3.5 py-2 rounded-xl grad-btn-primary text-white text-xs font-semibold"
               >
                 Terapkan Kunci
               </button>

@@ -166,17 +166,17 @@ export function EScannerView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
           eScanner Barcode & QR Mesin
         </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
           Pemindaian cepat menggunakan kamera ponsel, gambar barcode, atau input kode unit
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
         {/* Scanner Controls */}
-        <div className="lg:col-span-6 min-w-0 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
+        <div className="lg:col-span-6 min-w-0 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               Pemindai Optik eScanner
@@ -186,7 +186,7 @@ export function EScannerView({
                 <button
                   type="button"
                   onClick={startCamera}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl grad-btn-primary text-white text-xs font-semibold"
                 >
                   <Camera className="w-4 h-4" />
                   Aktifkan Kamera
@@ -195,7 +195,7 @@ export function EScannerView({
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-medium transition-colors"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl grad-btn-rose text-white text-xs font-semibold"
                 >
                   <CameraOff className="w-4 h-4" />
                   Hentikan Kamera
@@ -205,9 +205,9 @@ export function EScannerView({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-indigo-300 dark:hover:border-indigo-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
               >
-                <Upload className="w-4 h-4" />
+                <Upload className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                 Scan Gambar
               </button>
               <input
@@ -220,16 +220,18 @@ export function EScannerView({
             </div>
           </div>
 
-          <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950 min-h-[240px] flex items-center justify-center relative">
+          <div className="rounded-2xl overflow-hidden border border-indigo-300/40 dark:border-indigo-700/50 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-950 min-h-[240px] flex items-center justify-center relative">
             <div id="escanner-reader" className="w-full" />
             <div id="escanner-file-temp" className="hidden" />
             {!scanning && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-                <QrCode className="w-12 h-12 mb-3 text-slate-500" />
-                <p className="text-sm text-slate-300 font-medium">
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-6 text-center">
+                <span className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500/30 to-cyan-500/30 border border-white/15 flex items-center justify-center mb-3">
+                  <QrCode className="w-9 h-9 text-cyan-300" />
+                </span>
+                <p className="text-sm text-white font-medium">
                   Arahkan kamera ke stiker QR / Barcode mesin
                 </p>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-slate-400 mt-1">
                   Mendukung QR Code, Code-128, EAN-13, dan Code-39
                 </p>
               </div>
@@ -243,12 +245,12 @@ export function EScannerView({
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder="Atau ketik kode barcode (mis. VP-CNC-001)..."
-                className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-sm"
               />
             </div>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-sm font-medium whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl grad-btn-primary text-white text-sm font-semibold whitespace-nowrap shrink-0"
             >
               Cari Unit
             </button>
@@ -276,16 +278,16 @@ export function EScannerView({
         </div>
 
         {/* Scan Result Panel */}
-        <div className="lg:col-span-6 min-w-0 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between">
+        <div className="lg:col-span-6 min-w-0 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm flex flex-col justify-between">
           {scanError && (
-            <div className="mb-4 p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200">
+            <div className="mb-4 p-3.5 rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30 text-xs text-amber-800 dark:text-amber-200">
               {scanError}
             </div>
           )}
 
           {matchedMachine ? (
             <div className="space-y-5">
-              <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-start justify-between gap-4 p-3.5 rounded-2xl border border-emerald-200/70 dark:border-emerald-900/50 bg-gradient-to-r from-emerald-50/75 via-cyan-50/60 to-indigo-50/75 dark:from-emerald-950/35 dark:via-cyan-950/25 dark:to-indigo-950/35">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium mb-1">
                     <span className="inline-flex items-center gap-1.5">
@@ -424,11 +426,11 @@ export function EScannerView({
                 );
               })()}
 
-              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 pt-4 border-t border-slate-200/70 dark:border-slate-800/70">
                 <button
                   type="button"
                   onClick={() => onOpenReportModal(matchedMachine)}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition-colors"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl grad-btn-rose text-white text-xs font-semibold"
                 >
                   <AlertTriangle className="w-4 h-4" />
                   Lapor Kerusakan + Foto
@@ -438,7 +440,7 @@ export function EScannerView({
                     type="button"
                     disabled={syncing}
                     onClick={handleSync}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors"
+                    className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl grad-btn-primary text-white text-xs font-semibold"
                   >
                     <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
                     Catat Telemetry Saat Ini
@@ -468,15 +470,15 @@ export function EScannerView({
                       setDownloadingQr(false);
                     }
                   }}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-indigo-300 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors"
                 >
-                  <Download className="w-4 h-4" />
+                  <Download className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                   {downloadingQr ? 'Mengunduh...' : 'Download Barcode'}
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenHistory(matchedMachine)}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50 dark:bg-indigo-950/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-gradient-to-r from-indigo-50/90 to-cyan-50/90 dark:from-indigo-950/40 dark:to-cyan-950/30 hover:brightness-95 text-xs font-semibold text-indigo-700 dark:text-indigo-200 transition-all"
                 >
                   <History className="w-4 h-4" />
                   Buka Histori Mesin

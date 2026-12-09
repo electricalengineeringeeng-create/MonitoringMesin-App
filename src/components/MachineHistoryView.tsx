@@ -531,10 +531,10 @@ export function MachineHistoryView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
             Histori Mesin & Jejak Perawatan
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Rekam jejak perbaikan, servis rutin, penggantian suku cadang, kalibrasi, serta timeline terpadu per mesin
           </p>
         </div>
@@ -544,7 +544,7 @@ export function MachineHistoryView({
             type="button"
             disabled={exportingType !== null}
             onClick={handleExportPdf}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-indigo-300 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
           >
             <Download className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             {exportingType === 'pdf' ? 'Menyiapkan PDF...' : 'Ekspor PDF'}
@@ -553,7 +553,7 @@ export function MachineHistoryView({
             type="button"
             disabled={exportingType !== null}
             onClick={handleExportExcel}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-emerald-300 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             {exportingType === 'excel' ? 'Menyiapkan Excel...' : 'Ekspor Excel'}
@@ -564,7 +564,7 @@ export function MachineHistoryView({
               type="button"
               disabled={machines.length === 0}
               onClick={openAddModal}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs sm:text-sm font-medium transition-colors"
+              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-50 text-white text-xs sm:text-sm font-semibold"
             >
               <Plus className="w-4 h-4" />
               Tambah Catatan Histori
@@ -575,9 +575,9 @@ export function MachineHistoryView({
 
       {/* Selected Machine Banner */}
       {selectedMachine && (
-        <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/60 surface-glass bg-gradient-to-r from-indigo-50/80 via-sky-50/60 to-emerald-50/70 dark:from-indigo-950/40 dark:via-slate-900/80 dark:to-emerald-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-16 h-12 rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center">
+            <div className="w-16 h-12 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 flex items-center justify-center">
               {selectedMachine.imageUrl ? (
                 <img
                   src={selectedMachine.imageUrl}
@@ -613,7 +613,7 @@ export function MachineHistoryView({
           <button
             type="button"
             onClick={() => onSelectMachineId('all')}
-            className="min-h-[36px] px-3 py-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 shrink-0"
+            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 surface-glass text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 shrink-0"
           >
             Tampilkan Semua Mesin
           </button>
@@ -622,26 +622,26 @@ export function MachineHistoryView({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Catatan Histori</p>
+        <div className="p-4 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/50 surface-glass bg-gradient-to-br from-indigo-50/70 via-white/80 to-cyan-50/60 dark:from-indigo-950/35 dark:via-slate-900/80 dark:to-cyan-950/25">
+          <p className="text-xs text-slate-600 dark:text-slate-300">Catatan Histori</p>
           <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             {filteredHistories.length}
           </p>
         </div>
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Total Downtime</p>
+        <div className="p-4 rounded-2xl border border-amber-200/70 dark:border-amber-900/50 surface-glass bg-gradient-to-br from-amber-50/70 via-white/80 to-orange-50/60 dark:from-amber-950/35 dark:via-slate-900/80 dark:to-orange-950/25">
+          <p className="text-xs text-slate-600 dark:text-slate-300">Total Downtime</p>
           <p className="font-mono text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-1">
             {totalDowntimeMinutes} mnt
           </p>
         </div>
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Estimasi Biaya</p>
+        <div className="p-4 rounded-2xl border border-violet-200/70 dark:border-violet-900/50 surface-glass bg-gradient-to-br from-violet-50/70 via-white/80 to-fuchsia-50/60 dark:from-violet-950/35 dark:via-slate-900/80 dark:to-fuchsia-950/25">
+          <p className="text-xs text-slate-600 dark:text-slate-300">Estimasi Biaya</p>
           <p className="font-mono text-xl sm:text-2xl font-bold text-indigo-600 dark:text-indigo-400 tabular-nums mt-1 truncate">
             Rp {totalCostIdr.toLocaleString('id-ID')}
           </p>
         </div>
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Insiden & Jadwal Terkait</p>
+        <div className="p-4 rounded-2xl border border-emerald-200/70 dark:border-emerald-900/50 surface-glass bg-gradient-to-br from-emerald-50/70 via-white/80 to-teal-50/60 dark:from-emerald-950/35 dark:via-slate-900/80 dark:to-teal-950/25">
+          <p className="text-xs text-slate-600 dark:text-slate-300">Insiden & Jadwal Terkait</p>
           <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             {scopedReports.length + scopedSchedules.length}
           </p>
@@ -691,14 +691,14 @@ export function MachineHistoryView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="grid grid-cols-1 sm:flex items-center gap-1 p-1 rounded-xl surface-glass border border-slate-200/80 dark:border-slate-800/80 shrink-0">
           <button
             type="button"
             onClick={() => setViewMode('records')}
-            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
               viewMode === 'records'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Wrench className="w-3.5 h-3.5" />
@@ -707,10 +707,10 @@ export function MachineHistoryView({
           <button
             type="button"
             onClick={() => setViewMode('timeline')}
-            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
               viewMode === 'timeline'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <History className="w-3.5 h-3.5" />
@@ -719,10 +719,10 @@ export function MachineHistoryView({
           <button
             type="button"
             onClick={() => setViewMode('analytics')}
-            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
               viewMode === 'analytics'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -734,8 +734,8 @@ export function MachineHistoryView({
       {/* Content */}
       {viewMode === 'records' ? (
         filteredHistories.length === 0 ? (
-          <div className="p-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center space-y-3">
-            <History className="w-10 h-10 text-slate-400 mx-auto" />
+          <div className="p-10 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-center space-y-3">
+            <History className="w-10 h-10 text-indigo-400 mx-auto" />
             <div>
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 Belum ada catatan histori mesin untuk filter ini
@@ -748,7 +748,7 @@ export function MachineHistoryView({
               <button
                 type="button"
                 onClick={openAddModal}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl grad-btn-primary text-white text-xs font-semibold"
               >
                 <Plus className="w-4 h-4" />
                 Buat Catatan Pertama
@@ -762,7 +762,7 @@ export function MachineHistoryView({
               return (
                 <article
                   key={entry.id}
-                  className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
+                  className="p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm space-y-4"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="space-y-1.5 min-w-0">
@@ -887,23 +887,23 @@ export function MachineHistoryView({
         )
       ) : viewMode === 'timeline' ? (
         timelineItems.length === 0 ? (
-          <div className="p-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center">
-            <History className="w-10 h-10 text-slate-400 mx-auto mb-2" />
+          <div className="p-10 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-center">
+            <History className="w-10 h-10 text-indigo-400 mx-auto mb-2" />
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
               Belum ada peristiwa pada timeline untuk filter ini.
             </p>
           </div>
         ) : (
-          <div className="relative pl-6 sm:pl-8 space-y-4 before:content-[''] before:absolute before:left-2.5 sm:before:left-3.5 before:top-2 before:bottom-2 before:w-px before:bg-slate-200 dark:before:bg-slate-800">
+          <div className="relative pl-6 sm:pl-8 space-y-4 before:content-[''] before:absolute before:left-2.5 sm:before:left-3.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gradient-to-b before:from-indigo-400/50 before:via-cyan-400/40 before:to-emerald-400/50">
             {timelineItems.map((item) => {
               const dotColor =
                 item.source === 'history'
-                  ? 'bg-indigo-600'
+                  ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
                   : item.source === 'report'
-                  ? 'bg-rose-600'
+                  ? 'bg-gradient-to-br from-rose-500 to-orange-500'
                   : item.source === 'schedule'
-                  ? 'bg-sky-600'
-                  : 'bg-slate-400';
+                  ? 'bg-gradient-to-br from-sky-500 to-cyan-500'
+                  : 'bg-gradient-to-br from-emerald-500 to-teal-500';
 
               const SourceIcon =
                 item.source === 'history'
@@ -917,11 +917,11 @@ export function MachineHistoryView({
               return (
                 <div key={item.id} className="relative">
                   <span
-                    className={`absolute -left-6 sm:-left-8 top-4 w-5 h-5 rounded-full ${dotColor} text-white flex items-center justify-center ring-4 ring-slate-50 dark:ring-slate-950`}
+                    className={`absolute -left-6 sm:-left-8 top-4 w-5 h-5 rounded-full ${dotColor} text-white flex items-center justify-center ring-4 ring-white/80 dark:ring-slate-950 shadow-xs`}
                   >
                     <SourceIcon className="w-3 h-3" />
                   </span>
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+                  <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass space-y-2 shadow-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
@@ -941,7 +941,7 @@ export function MachineHistoryView({
                         <button
                           type="button"
                           onClick={() => openEditModal(item.historyEntry!)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700/80 hover:bg-indigo-50/70 dark:hover:bg-slate-800 text-xs font-medium"
                         >
                           <Pencil className="w-3 h-3" />
                           Edit
@@ -965,49 +965,49 @@ export function MachineHistoryView({
         <div className="space-y-6">
           {/* 4-Card OEE Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20">
+            <div className="p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 surface-glass bg-gradient-to-br from-indigo-50/80 via-sky-50/60 to-fuchsia-50/60 dark:from-indigo-950/40 dark:via-slate-900/80 dark:to-fuchsia-950/25">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-indigo-700 dark:text-indigo-300">OEE Total</p>
                 <Gauge className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               </div>
-              <p className="font-mono text-2xl font-bold text-indigo-700 dark:text-indigo-300 tabular-nums mt-1">
+              <p className="font-mono text-2xl font-bold grad-text tabular-nums mt-1">
                 {oeeMetrics.oeePercent}%
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
                 Overall Equipment Effectiveness ({scopedMachines.length} unit)
               </p>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Availability</p>
+            <div className="p-4 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 surface-glass bg-gradient-to-br from-emerald-50/75 via-white/80 to-teal-50/60 dark:from-emerald-950/35 dark:via-slate-900/80 dark:to-teal-950/25">
+              <p className="text-xs text-slate-600 dark:text-slate-300">Availability</p>
               <p className="font-mono text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
                 {oeeMetrics.availabilityPercent}%
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
                 Downtime terukur {oeeMetrics.totalDowntimeMinutes} menit
               </p>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Performance</p>
+            <div className="p-4 rounded-2xl border border-sky-200/80 dark:border-sky-900/50 surface-glass bg-gradient-to-br from-sky-50/75 via-white/80 to-cyan-50/60 dark:from-sky-950/35 dark:via-slate-900/80 dark:to-cyan-950/25">
+              <p className="text-xs text-slate-600 dark:text-slate-300">Performance</p>
               <p className="font-mono text-2xl font-bold text-sky-600 dark:text-sky-400 tabular-nums mt-1">
                 {oeeMetrics.performancePercent}%
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
                 Indeks kesehatan & laju operasi unit
               </p>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Quality</p>
-              <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+            <div className="p-4 rounded-2xl border border-violet-200/80 dark:border-violet-900/50 surface-glass bg-gradient-to-br from-violet-50/75 via-white/80 to-pink-50/60 dark:from-violet-950/35 dark:via-slate-900/80 dark:to-pink-950/25">
+              <p className="text-xs text-slate-600 dark:text-slate-300">Quality</p>
+              <p className="font-mono text-2xl font-bold text-violet-600 dark:text-violet-400 tabular-nums mt-1">
                 {oeeMetrics.qualityPercent}%
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
                 Bebas anomali kritis & kerusakan berat
               </p>
             </div>
           </div>
 
           {/* Sensor Trend Chart */}
-          <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+          <div className="p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -1102,8 +1102,8 @@ export function MachineHistoryView({
           </div>
 
           {/* Division Cost & Downtime Summary */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden shadow-sm">
+            <div className="px-5 py-4 border-b border-slate-200/70 dark:border-slate-800/70 bg-gradient-to-r from-indigo-50/50 via-transparent to-cyan-50/50 dark:from-indigo-950/30 dark:via-transparent dark:to-cyan-950/20">
               <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                 Ringkasan Biaya Perawatan & Downtime per Divisi
               </h3>
@@ -1118,7 +1118,7 @@ export function MachineHistoryView({
               </p>
             ) : (
               <>
-                <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="sm:hidden divide-y divide-slate-100/80 dark:divide-slate-800/80">
                   {divisionCostSummary.map((row) => (
                     <div key={row.divName} className="p-4 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -1139,7 +1139,7 @@ export function MachineHistoryView({
                 <div className="hidden sm:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      <tr className="border-b border-slate-200/70 dark:border-slate-800/70 text-xs font-medium text-slate-500 dark:text-slate-400">
                         <th className="py-3 px-4">Divisi</th>
                         <th className="py-3 px-4 text-right">Jumlah Mesin</th>
                         <th className="py-3 px-4 text-right">Catatan Histori</th>
@@ -1147,9 +1147,9 @@ export function MachineHistoryView({
                         <th className="py-3 px-4 text-right">Estimasi Total Biaya</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-100/80 dark:divide-slate-800/80 text-sm">
                       {divisionCostSummary.map((row) => (
-                        <tr key={row.divName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <tr key={row.divName} className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40">
                           <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
                             {row.divName}
                           </td>
@@ -1174,8 +1174,8 @@ export function MachineHistoryView({
 
       {/* Add / Edit History Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-2">
                 <History className="w-5 h-5 text-indigo-600" />
@@ -1409,7 +1409,7 @@ export function MachineHistoryView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-medium"
+                  className="px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-sm font-semibold"
                 >
                   {saving ? 'Menyimpan...' : editingEntry ? 'Simpan Perubahan' : 'Simpan Catatan'}
                 </button>

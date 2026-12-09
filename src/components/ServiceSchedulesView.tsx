@@ -227,10 +227,10 @@ export function ServiceSchedulesView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
             Jadwal Servis & Perawatan Berkala
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Notifikasi otomatis sebelum jatuh tempo dan pencatatan penyelesaian servis
           </p>
         </div>
@@ -243,7 +243,7 @@ export function ServiceSchedulesView({
               if (!machineId && machines[0]) setMachineId(machines[0].id);
               setShowModal(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-50 text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" />
             Jadwalkan Servis
@@ -252,16 +252,16 @@ export function ServiceSchedulesView({
       </div>
 
       {schedules.length === 0 ? (
-        <div className="p-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center">
-          <CalendarClock className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+        <div className="p-12 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-center">
+          <CalendarClock className="w-10 h-10 text-indigo-400 mx-auto mb-3" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
             Belum ada jadwal perawatan berkala terdaftar.
           </p>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden shadow-sm">
           {/* Mobile Card List */}
-          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="md:hidden divide-y divide-slate-100/80 dark:divide-slate-800/80">
             {schedules.map((s) => {
               const isOverdue = s.status !== 'completed' && (s.dueDate < today || s.status === 'overdue');
               const linkedMachine = machines.find((m) => m.id === s.machineId);
@@ -330,7 +330,7 @@ export function ServiceSchedulesView({
                         <button
                           type="button"
                           onClick={() => openWorkOrderChecklist(s)}
-                          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+                          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl grad-btn-emerald text-white text-xs font-semibold"
                         >
                           <ClipboardCheck className="w-4 h-4" />
                           Checklist & Selesaikan
@@ -357,7 +357,7 @@ export function ServiceSchedulesView({
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                <tr className="border-b border-slate-200/70 dark:border-slate-800/70 bg-gradient-to-r from-indigo-50/50 via-transparent to-cyan-50/50 dark:from-indigo-950/30 dark:via-transparent dark:to-cyan-950/20 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <th className="py-3.5 px-4">Mesin</th>
                   <th className="py-3.5 px-4">Tugas Perawatan</th>
                   <th className="py-3.5 px-4">Tipe</th>
@@ -366,7 +366,7 @@ export function ServiceSchedulesView({
                   <th className="py-3.5 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+              <tbody className="divide-y divide-slate-100/80 dark:divide-slate-800/80 text-sm">
                 {schedules.map((s) => {
                   const isOverdue = s.status !== 'completed' && (s.dueDate < today || s.status === 'overdue');
                   const linkedMachine = machines.find((m) => m.id === s.machineId);
@@ -374,7 +374,7 @@ export function ServiceSchedulesView({
                   const tasks = extractScheduleTasks(s);
                   const cleanNotes = stripTaskBlockFromNotes(s.notes);
                   return (
-                    <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <tr key={s.id} className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5">
                           <p className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
@@ -429,7 +429,7 @@ export function ServiceSchedulesView({
                             <button
                               type="button"
                               onClick={() => openWorkOrderChecklist(s)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg grad-btn-emerald text-white text-xs font-semibold"
                             >
                               <ClipboardCheck className="w-3.5 h-3.5" />
                               Work Order
@@ -457,8 +457,8 @@ export function ServiceSchedulesView({
       )}
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-lg rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Tambah Jadwal Perawatan Berkala
@@ -511,7 +511,7 @@ export function ServiceSchedulesView({
                 <div className="space-y-2 max-h-52 overflow-y-auto pr-0.5">
                   {taskTitles.map((taskVal, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                      <span className="w-7 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center font-mono text-xs font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                      <span className="w-7 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-white flex items-center justify-center font-mono text-xs font-bold shrink-0 shadow-xs">
                         {idx + 1}.
                       </span>
                       <input
@@ -624,7 +624,7 @@ export function ServiceSchedulesView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+                  className="px-4 py-2 rounded-xl grad-btn-primary text-white text-sm font-semibold"
                 >
                   Simpan Jadwal
                 </button>
@@ -636,8 +636,8 @@ export function ServiceSchedulesView({
 
       {/* Work Order & Inspection Checklist Completion Modal */}
       {woSchedule && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
             <div className="flex items-start justify-between gap-3 mb-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -839,7 +839,7 @@ export function ServiceSchedulesView({
                   <button
                     type="submit"
                     disabled={completingWo}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold"
+                    className="px-4 py-2 rounded-xl grad-btn-emerald disabled:opacity-60 text-white text-xs sm:text-sm font-semibold"
                   >
                     {completingWo ? 'Menyimpan...' : 'Selesaikan & Catat Histori'}
                   </button>

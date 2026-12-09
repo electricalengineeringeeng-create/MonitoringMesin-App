@@ -59,15 +59,69 @@ type TabKey =
   | 'history'
   | 'users';
 
-const NAV_ITEMS: Array<{ id: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'dashboard', label: 'Dasbor Analitik', icon: LayoutDashboard },
-  { id: 'machines', label: 'Mesin & IoT', icon: Cpu },
-  { id: 'scanner', label: 'eScanner', icon: QrCode },
-  { id: 'reports', label: 'Kerusakan', icon: AlertOctagon },
-  { id: 'schedules', label: 'Jadwal Servis', icon: CalendarClock },
-  { id: 'parts', label: 'Suku Cadang', icon: Package },
-  { id: 'history', label: 'Histori Mesin', icon: History },
-  { id: 'users', label: 'Akses & RBAC', icon: Shield },
+const NAV_ITEMS: Array<{
+  id: TabKey;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  activeGradient: string;
+  iconColor: string;
+}> = [
+  {
+    id: 'dashboard',
+    label: 'Dasbor Analitik',
+    icon: LayoutDashboard,
+    activeGradient: 'bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 shadow-md shadow-blue-500/25',
+    iconColor: 'text-indigo-500 dark:text-indigo-400',
+  },
+  {
+    id: 'machines',
+    label: 'Mesin & IoT',
+    icon: Cpu,
+    activeGradient: 'bg-gradient-to-r from-cyan-600 via-teal-500 to-emerald-500 shadow-md shadow-teal-500/25',
+    iconColor: 'text-cyan-600 dark:text-cyan-400',
+  },
+  {
+    id: 'scanner',
+    label: 'eScanner',
+    icon: QrCode,
+    activeGradient: 'bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 shadow-md shadow-purple-500/25',
+    iconColor: 'text-violet-600 dark:text-violet-400',
+  },
+  {
+    id: 'reports',
+    label: 'Kerusakan',
+    icon: AlertOctagon,
+    activeGradient: 'bg-gradient-to-r from-rose-600 via-red-500 to-orange-500 shadow-md shadow-rose-500/25',
+    iconColor: 'text-rose-600 dark:text-rose-400',
+  },
+  {
+    id: 'schedules',
+    label: 'Jadwal Servis',
+    icon: CalendarClock,
+    activeGradient: 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 shadow-md shadow-amber-500/25',
+    iconColor: 'text-amber-600 dark:text-amber-400',
+  },
+  {
+    id: 'parts',
+    label: 'Suku Cadang',
+    icon: Package,
+    activeGradient: 'bg-gradient-to-r from-emerald-600 via-teal-500 to-cyan-500 shadow-md shadow-emerald-500/25',
+    iconColor: 'text-emerald-600 dark:text-emerald-400',
+  },
+  {
+    id: 'history',
+    label: 'Histori Mesin',
+    icon: History,
+    activeGradient: 'bg-gradient-to-r from-sky-600 via-indigo-600 to-violet-600 shadow-md shadow-indigo-500/25',
+    iconColor: 'text-sky-600 dark:text-sky-400',
+  },
+  {
+    id: 'users',
+    label: 'Akses & RBAC',
+    icon: Shield,
+    activeGradient: 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-rose-500 shadow-md shadow-pink-500/25',
+    iconColor: 'text-fuchsia-600 dark:text-fuchsia-400',
+  },
 ];
 
 function ViewSkeleton() {
@@ -159,9 +213,9 @@ function CmmsAppShell() {
 
   if (!cmms.authReady || cmms.loadingProfile) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300">
-        <div className="flex items-center gap-3 text-sm font-medium">
-          <Activity className="w-5 h-5 text-indigo-600 animate-spin" />
+      <div className="min-h-screen app-mesh-bg flex items-center justify-center text-slate-600 dark:text-slate-300">
+        <div className="surface-glass px-6 py-4 rounded-2xl border border-indigo-200/70 dark:border-indigo-800/50 shadow-lg flex items-center gap-3 text-sm font-medium">
+          <Activity className="w-5 h-5 text-indigo-600 dark:text-cyan-400 animate-spin" />
           <span>Menghubungkan ke Firebase & memverifikasi sesi...</span>
         </div>
       </div>
@@ -202,16 +256,16 @@ function CmmsAppShell() {
   const unacknowledgedCount = cmms.alerts.filter((a) => !a.acknowledged).length;
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
+    <div className="min-h-screen app-mesh-bg text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sticky Sidebar (256px) */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 h-screen">
-        <div className="h-16 px-6 flex items-center border-b border-slate-200 dark:border-slate-800">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-slate-200/80 dark:border-slate-800/80 surface-glass sticky top-0 h-screen">
+        <div className="h-16 px-6 flex items-center border-b border-slate-200/80 dark:border-slate-800/80">
+          <span className="font-display text-lg font-extrabold tracking-tight grad-text whitespace-nowrap shrink-0">
             MonitoringMesin
           </span>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+        <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -220,18 +274,18 @@ function CmmsAppShell() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 whitespace-nowrap ${
                   isActive
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? `${item.activeGradient} text-white`
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-800/70'
                 }`}
               >
                 <span className="flex items-center gap-3">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : item.iconColor}`} />
                   <span>{item.label}</span>
                 </span>
                 {item.id === 'reports' && unacknowledgedCount > 0 && (
-                  <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
+                  <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded-md bg-gradient-to-r from-rose-600 to-orange-500 text-white shadow-xs">
                     {unacknowledgedCount}
                   </span>
                 )}
@@ -240,7 +294,7 @@ function CmmsAppShell() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div className="p-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5 bg-gradient-to-b from-transparent to-indigo-50/50 dark:to-indigo-950/20">
           <div className="text-xs">
             <p className="font-semibold text-slate-900 dark:text-white truncate">
               {cmms.userProfile.displayName}
@@ -253,9 +307,9 @@ function CmmsAppShell() {
           <button
             type="button"
             onClick={cmms.logout}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3.5 h-3.5 text-rose-500" />
             Keluar Akun
           </button>
         </div>
@@ -264,19 +318,19 @@ function CmmsAppShell() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract (compact 48-52px on mobile, 64px on desktop) */}
-        <header className="h-13 sm:h-16 px-3.5 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md flex items-center justify-between gap-3 sticky top-0 z-30">
+        <header className="h-13 sm:h-16 px-3.5 sm:px-6 border-b border-slate-200/80 dark:border-slate-800/80 surface-glass flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200"
             >
               <Menu className="w-5 h-5" />
             </button>
             <span className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
               <span className="hidden sm:inline">Plant Alpha / </span>
-              <span className="text-slate-900 dark:text-white font-semibold">
+              <span className="font-display font-bold grad-text">
                 {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
               </span>
             </span>
@@ -294,7 +348,7 @@ function CmmsAppShell() {
                   ? 'Notifikasi push darurat aktif'
                   : 'Aktifkan notifikasi push darurat'
               }
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 relative transition-colors"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 relative transition-colors"
             >
               <Bell
                 className={`w-4 h-4 ${
@@ -309,19 +363,19 @@ function CmmsAppShell() {
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
               aria-label="Ganti mode gelap atau terang"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 transition-colors"
             >
               {darkMode ? (
                 <Sun className="w-4 h-4 text-amber-400" />
               ) : (
-                <Moon className="w-4 h-4 text-slate-700" />
+                <Moon className="w-4 h-4 text-indigo-600" />
               )}
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('scanner')}
-              className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl grad-btn-primary text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <QrCode className="w-3.5 h-3.5" />
               eScanner
@@ -481,7 +535,7 @@ function CmmsAppShell() {
         {/* Mobile Thumb-Zone Bottom Tab Bar (<= 56px height to respect 15% mobile sticky cap) */}
         <nav
           aria-label="Navigasi utama ponsel"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/80 dark:border-slate-800/80 surface-glass pb-[env(safe-area-inset-bottom)]"
         >
           <div className="grid grid-cols-5 h-14 items-center">
             {(
@@ -501,14 +555,14 @@ function CmmsAppShell() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
                     isActive
-                      ? 'text-indigo-600 dark:text-indigo-400'
+                      ? 'text-indigo-600 dark:text-cyan-400 font-semibold'
                       : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   <Icon className="w-5 h-5" />
                   <span>{tab.label}</span>
                   {tab.id === 'reports' && unacknowledgedCount > 0 && (
-                    <span className="absolute top-1.5 right-3 font-mono text-[10px] font-bold px-1 rounded bg-red-600 text-white leading-tight">
+                    <span className="absolute top-1.5 right-3 font-mono text-[10px] font-bold px-1 rounded bg-gradient-to-r from-rose-600 to-orange-500 text-white leading-tight">
                       {unacknowledgedCount}
                     </span>
                   )}
@@ -523,7 +577,7 @@ function CmmsAppShell() {
                 activeTab === 'parts' ||
                 activeTab === 'history' ||
                 activeTab === 'users'
-                  ? 'text-indigo-600 dark:text-indigo-400'
+                  ? 'text-indigo-600 dark:text-cyan-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
@@ -541,21 +595,21 @@ function CmmsAppShell() {
             className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col p-4 z-10">
-            <div className="flex items-center justify-between pb-4 mb-3 border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display text-lg font-bold text-slate-900 dark:text-white">
+          <div className="relative w-72 max-w-[85vw] surface-glass border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col p-4 z-10">
+            <div className="flex items-center justify-between pb-4 mb-3 border-b border-slate-200/80 dark:border-slate-800/80">
+              <span className="font-display text-lg font-extrabold grad-text">
                 MonitoringMesin
               </span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Tutup menu"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 space-y-1 overflow-y-auto">
+            <nav className="flex-1 space-y-1.5 overflow-y-auto">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -567,18 +621,18 @@ function CmmsAppShell() {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium ${
+                    className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                       isActive
-                        ? 'bg-indigo-600 text-white'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? `${item.activeGradient} text-white`
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/70'
                     }`}
                   >
                     <span className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 shrink-0" />
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : item.iconColor}`} />
                       <span>{item.label}</span>
                     </span>
                     {item.id === 'reports' && unacknowledgedCount > 0 && (
-                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
+                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-gradient-to-r from-rose-600 to-orange-500 text-white">
                         {unacknowledgedCount}
                       </span>
                     )}
@@ -586,7 +640,7 @@ function CmmsAppShell() {
                 );
               })}
             </nav>
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
               <div>
                 <p className="text-xs font-semibold text-slate-900 dark:text-white">
                   {cmms.userProfile.displayName}
@@ -599,9 +653,9 @@ function CmmsAppShell() {
               <button
                 type="button"
                 onClick={cmms.logout}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 text-xs font-medium"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5 text-rose-500" />
                 Keluar Akun
               </button>
             </div>

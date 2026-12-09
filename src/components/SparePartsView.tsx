@@ -97,12 +97,12 @@ export function SparePartsView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
             Manajemen Suku Cadang (Spare Parts)
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Total {parts.length} jenis komponen · Nilai aset gudang{' '}
-            <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+            <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums">
               Rp {totalInventoryValue.toLocaleString('id-ID')}
             </span>
           </p>
@@ -112,7 +112,7 @@ export function SparePartsView({
           <button
             type="button"
             onClick={() => setShowModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl grad-btn-primary text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" />
             Tambah Suku Cadang
@@ -126,21 +126,21 @@ export function SparePartsView({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Cari part number, nama komponen, atau rak..."
-          className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm"
+          className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-sm"
         />
       </div>
 
       {filtered.length === 0 ? (
-        <div className="p-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center">
-          <Package className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+        <div className="p-12 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-center">
+          <Package className="w-10 h-10 text-indigo-400 mx-auto mb-3" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
             Data suku cadang belum tersedia.
           </p>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden shadow-sm">
           {/* Mobile Card List */}
-          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="md:hidden divide-y divide-slate-100/80 dark:divide-slate-800/80">
             {filtered.map((part) => {
               const isLow = part.stock <= part.minStock;
               return (
@@ -223,7 +223,7 @@ export function SparePartsView({
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                <tr className="border-b border-slate-200/70 dark:border-slate-800/70 bg-gradient-to-r from-indigo-50/50 via-transparent to-cyan-50/50 dark:from-indigo-950/30 dark:via-transparent dark:to-cyan-950/20 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <th className="py-3.5 px-4">Part Number</th>
                   <th className="py-3.5 px-4">Komponen</th>
                   <th className="py-3.5 px-4">Lokasi</th>
@@ -232,11 +232,11 @@ export function SparePartsView({
                   <th className="py-3.5 px-4 text-right">Mutasi Cepat</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+              <tbody className="divide-y divide-slate-100/80 dark:divide-slate-800/80 text-sm">
                 {filtered.map((part) => {
                   const isLow = part.stock <= part.minStock;
                   return (
-                    <tr key={part.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <tr key={part.id} className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40">
                       <td className="py-3.5 px-4 font-mono text-xs font-semibold text-slate-900 dark:text-white">
                         {part.partNumber}
                       </td>
@@ -313,8 +313,8 @@ export function SparePartsView({
       )}
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Tambah Stok Suku Cadang
@@ -470,7 +470,7 @@ export function SparePartsView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+                  className="px-4 py-2 rounded-xl grad-btn-primary text-white text-sm font-semibold"
                 >
                   Simpan Suku Cadang
                 </button>

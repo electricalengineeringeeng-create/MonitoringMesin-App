@@ -203,9 +203,9 @@ export function MachineFleetView({
     return (
       <div
         key={machine.id}
-        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
+        className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass overflow-hidden flex flex-col shadow-sm hover:border-indigo-300/80 dark:hover:border-indigo-700/80 transition-all"
       >
-        <div className="h-44 bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
+        <div className="h-44 bg-gradient-to-br from-indigo-100 via-cyan-100 to-emerald-100 dark:from-indigo-950 dark:via-slate-900 dark:to-cyan-950 relative overflow-hidden">
           {machine.imageUrl ? (
             <img
               src={machine.imageUrl}
@@ -216,18 +216,18 @@ export function MachineFleetView({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-slate-400">
+            <div className="w-full h-full flex items-center justify-center text-indigo-400 dark:text-indigo-500">
               <Cpu className="w-12 h-12" />
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent flex items-end justify-between p-4 pointer-events-none">
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-indigo-950/25 to-transparent flex items-end justify-between p-4 pointer-events-none">
             <div>
-              <p className="font-mono text-xs text-slate-200">
+              <p className="font-mono text-xs text-cyan-200">
                 {machine.code} · {machine.barcode}
               </p>
               <h3 className="text-base font-semibold text-white">{machine.name}</h3>
             </div>
-            <span className="font-mono text-sm font-bold text-white tabular-nums">
+            <span className="font-mono text-sm font-bold text-emerald-300 tabular-nums">
               {machine.healthScore}% Health
             </span>
           </div>
@@ -236,7 +236,7 @@ export function MachineFleetView({
               type="button"
               onClick={() => setEditingPhotoMachine(machine)}
               aria-label={`Edit foto ${machine.name}`}
-              className="absolute top-3 right-3 z-10 min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-slate-950/90 text-white text-xs font-medium backdrop-blur-xs border border-white/15 transition-colors"
+              className="absolute top-3 right-3 z-10 min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-indigo-600/90 text-white text-xs font-medium backdrop-blur-xs border border-white/20 transition-colors"
             >
               <Pencil className="w-3.5 h-3.5" />
               <span>{machine.imageUrl ? 'Edit Foto' : 'Tambah Foto'}</span>
@@ -379,7 +379,7 @@ export function MachineFleetView({
                   type="button"
                   disabled={busyId === machine.id}
                   onClick={() => handleTelemetryTick(machine)}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl grad-btn-primary text-white text-xs font-semibold"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${busyId === machine.id ? 'animate-spin' : ''}`} />
                   Sync IoT
@@ -390,7 +390,7 @@ export function MachineFleetView({
                   type="button"
                   onClick={() => onDeleteMachine(machine.id)}
                   aria-label={`Hapus ${machine.name}`}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -406,10 +406,10 @@ export function MachineFleetView({
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
             Monitoring Mesin per Divisi & Sensor IoT
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Pengelompokan unit terstruktur per divisi produksi, pelacakan kondisi real-time, dan barcode perangkat
           </p>
         </div>
@@ -433,7 +433,7 @@ export function MachineFleetView({
                 setPrintingBatch(false);
               }
             }}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-indigo-300 dark:hover:border-indigo-700 disabled:opacity-60 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
           >
             <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             <span className="hidden sm:inline">
@@ -446,7 +446,7 @@ export function MachineFleetView({
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl grad-btn-primary text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Mesin</span>
@@ -465,7 +465,7 @@ export function MachineFleetView({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari kode, barcode, nama, divisi..."
-              className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
@@ -473,7 +473,7 @@ export function MachineFleetView({
             value={divisionFilter}
             onChange={(e) => setDivisionFilter(e.target.value)}
             aria-label="Filter menurut divisi"
-            className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-xs font-medium text-slate-800 dark:text-slate-200"
           >
             <option value="all">Semua Divisi ({machines.length})</option>
             {machineDivisionsPresent.map((divName) => (
@@ -485,16 +485,16 @@ export function MachineFleetView({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 p-1 rounded-xl surface-glass border border-slate-200/80 dark:border-slate-800/80 overflow-x-auto no-scrollbar">
             {(['all', 'operational', 'warning', 'critical', 'maintenance'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
                   statusFilter === st
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {st === 'all' ? 'Semua' : MACHINE_STATUS_META[st].label}
@@ -502,14 +502,14 @@ export function MachineFleetView({
             ))}
           </div>
 
-          <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 rounded-xl surface-glass border border-slate-200/80 dark:border-slate-800/80 shrink-0">
             <button
               type="button"
               onClick={() => setGroupByDivision(true)}
-              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
                 groupByDivision
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -518,10 +518,10 @@ export function MachineFleetView({
             <button
               type="button"
               onClick={() => setGroupByDivision(false)}
-              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
                 !groupByDivision
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -533,8 +533,8 @@ export function MachineFleetView({
 
       {/* Machines Display */}
       {filteredMachines.length === 0 ? (
-        <div className="p-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center">
-          <Cpu className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+        <div className="p-12 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass text-center">
+          <Cpu className="w-10 h-10 text-indigo-400 mx-auto mb-3" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
             Tidak ada mesin yang sesuai filter saat ini.
           </p>
@@ -543,19 +543,21 @@ export function MachineFleetView({
         <div className="space-y-8">
           {groupedByDivision.map((group) => (
             <section key={group.divName} className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/50 bg-gradient-to-r from-indigo-50/75 via-white/80 to-cyan-50/75 dark:from-indigo-950/35 dark:via-slate-900/80 dark:to-cyan-950/30 surface-glass">
                 <div className="flex items-center gap-2.5">
-                  <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white flex items-center justify-center shrink-0">
+                    <Building2 className="w-4 h-4" />
+                  </span>
                   <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                     {group.divName}
                   </h2>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
                   <span>{group.items.length} Unit</span>
                   <span aria-hidden="true">·</span>
-                  <span>{group.operational} Operasional</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{group.operational} Operasional</span>
                   <span aria-hidden="true">·</span>
-                  <span>Health {group.avgHealth}%</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">Health {group.avgHealth}%</span>
                   <span aria-hidden="true">·</span>
                   <span>Beban {group.totalPower} kW</span>
                 </div>
@@ -580,8 +582,8 @@ export function MachineFleetView({
           ? `${machineHistories.length} Histori · Terakhir ${machineHistories[0].eventDate}`
           : `Servis terakhir ${qrMachine.lastServiceDate}`;
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-            <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-center my-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="w-full max-w-md rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 text-center my-auto shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                   Label Barcode & Histori Mesin
@@ -594,7 +596,7 @@ export function MachineFleetView({
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="inline-block p-4 bg-white rounded-xl border border-slate-200 mb-3">
+              <div className="inline-block p-4 bg-white rounded-2xl border border-indigo-200/80 shadow-sm mb-3">
                 <MachineQrBarcode
                   ref={qrContainerRef}
                   value={buildMachineQrPayload(qrMachine)}
@@ -614,7 +616,7 @@ export function MachineFleetView({
               </p>
 
               {/* Compact History Preview Embedded in Barcode Dialog */}
-              <div className="mt-4 text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
+              <div className="mt-4 text-left rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-800 dark:text-slate-100">
                     Ringkasan Histori Mesin ({machineHistories.length})
@@ -632,7 +634,7 @@ export function MachineFleetView({
                     {machineHistories.slice(0, 3).map((h) => (
                       <div
                         key={h.id}
-                        className="p-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 text-xs"
+                        className="p-2 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-slate-900 dark:text-white truncate">
@@ -660,7 +662,7 @@ export function MachineFleetView({
                     setQrMachine(null);
                     onOpenHistory(target);
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition-colors"
                 >
                   <History className="w-4 h-4" />
                   Buka Histori Lengkap
@@ -685,7 +687,7 @@ export function MachineFleetView({
                       setDownloadingQr(false);
                     }
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-xs font-semibold"
                 >
                   <Download className="w-4 h-4" />
                   {downloadingQr ? 'Menyiapkan...' : 'Download PNG'}
@@ -698,8 +700,8 @@ export function MachineFleetView({
 
       {/* Add Machine Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-2">
                 <Wrench className="w-5 h-5 text-indigo-600" />
@@ -907,7 +909,7 @@ export function MachineFleetView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+                  className="px-4 py-2 rounded-xl grad-btn-primary text-white text-sm font-semibold"
                 >
                   Simpan Mesin
                 </button>
