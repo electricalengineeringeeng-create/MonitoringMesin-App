@@ -1,9 +1,11 @@
-import type {
-  DamageReport,
-  Machine,
-  ServiceSchedule,
-  SparePart,
-  TelemetryLog,
+import {
+  HISTORY_TYPE_META,
+  type DamageReport,
+  type Machine,
+  type MachineHistoryEntry,
+  type ServiceSchedule,
+  type SparePart,
+  type TelemetryLog,
 } from '../types/cmms';
 import { BARCODE_CENTER_LOGO_URL } from '../components/MachineQrBarcode';
 
@@ -53,6 +55,67 @@ export function computeMttrMtbfMetrics(machines: Machine[], reports: DamageRepor
     mtbfHours,
     resolvedCount: resolvedList.length,
     measuredRepairs: durationsMin.length,
+  };
+}
+
+export function computeOeeMetrics(
+  machines: Machine[],
+  histories: MachineHistoryEntry[],
+  reports: DamageReport[]
+) {
+  const histIds = new Set(histories.map((h) => h.id));
+  const historyDowntime = histories.reduce((sum, h) => sum + (h.downtimeMinutes || 0), 0);
+  const unloggedReportDowntime = reports
+    .filter((r) => !histIds.has(`rep_${r.id}`))
+    .reduce((sum, r) => sum + (typeof r.repairMinutes === 'number' ? r.repairMinutes : 0), 0);
+  const totalDowntimeMinutes = historyDowntime + unloggedReportDowntime;
+  const totalMaintenanceCostIdr = histories.reduce((sum, h) => sum + (h.costIdr || 0), 0);
+
+  if (machines.length === 0) {
+    return {
+      oeePercent: 0,
+      availabilityPercent: 0,
+      performancePercent: 0,
+      qualityPercent: 0,
+      totalDowntimeMinutes,
+      totalMaintenanceCostIdr,
+    };
+  }
+
+  const plannedMinutes = machines.length * 30 * 24 * 60;
+  const availabilityPercent = Math.max(
+    0,
+    Math.min(100, Math.round(((plannedMinutes - totalDowntimeMinutes) / plannedMinutes) * 100))
+  );
+
+  const performancePercent = Math.round(
+    machines.reduce((sum, m) => {
+      if (m.status === 'maintenance') return sum + 40;
+      if (m.status === 'critical') return sum + 68;
+      if (m.status === 'warning') return sum + 86;
+      return sum + Math.max(85, Math.min(100, m.healthScore));
+    }, 0) / machines.length
+  );
+
+  const severeIssues =
+    reports.filter((r) => r.severity === 'critical' || r.severity === 'high').length * 3 +
+    machines.filter((m) => m.status === 'critical').length * 5;
+  const qualityPercent = Math.max(
+    55,
+    Math.min(100, 100 - Math.round(severeIssues / Math.max(1, machines.length)))
+  );
+
+  const oeePercent = Math.round(
+    (availabilityPercent / 100) * (performancePercent / 100) * (qualityPercent / 100) * 100
+  );
+
+  return {
+    oeePercent,
+    availabilityPercent,
+    performancePercent,
+    qualityPercent,
+    totalDowntimeMinutes,
+    totalMaintenanceCostIdr,
   };
 }
 
@@ -316,9 +379,15 @@ function loadImg(src: string): Promise<HTMLImageElement> {
 export async function exportBatchBarcodesToPDF(
   machines: Machine[],
   containerMap: Record<string, HTMLDivElement | null>,
-  divisionLabel = 'Semua Divisi'
+  divisionLabel = 'Semua Divisi',
+  histories: MachineHistoryEntry[] = []
 ): Promise<void> {
   if (machines.length === 0) return;
+
+  const histCountMap = new Map<string, number>();
+  histories.forEach((h) => {
+    histCountMap.set(h.machineId, (histCountMap.get(h.machineId) || 0) + 1);
+  });
 
   const { default: jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -430,7 +499,12 @@ export async function exportBatchBarcodesToPDF(
 
         ctx.fillStyle = '#64748B';
         ctx.font = '500 12px sans-serif';
-        ctx.fillText(m.division?.trim() || 'Divisi Umum', width / 2, 432);
+        const histCount = histCountMap.get(m.id) || 0;
+        ctx.fillText(
+          `${m.division?.trim() || 'Divisi Umum'} · ${histCount} Histori · Servis ${m.lastServiceDate}`,
+          width / 2,
+          432
+        );
 
         doc.addImage(canvas.toDataURL('image/png'), 'PNG', x, y, cardW, cardH);
       }
@@ -523,3 +597,155 @@ export async function exportFullReportToExcel(
 
   XLSX.writeFile(wb, `MonitoringMesin-Data-Maintenance-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
+export async function exportMachineHistoryToPDF(params: {
+  scopeLabel: string;
+  histories: MachineHistoryEntry[];
+  reports: DamageReport[];
+  schedules: ServiceSchedule[];
+  decryptedNotes: Record<string, string>;
+}): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const today = new Date().toISOString().slice(0, 10);
+  const totalDowntime = params.histories.reduce((sum, h) => sum + (h.downtimeMinutes || 0), 0);
+  const totalCost = params.histories.reduce((sum, h) => sum + (h.costIdr || 0), 0);
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 297, 25, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(15);
+  doc.text(`MonitoringMesin — Histori Mesin & Jejak Perawatan (${params.scopeLabel})`, 14, 11.5);
+  doc.setFontSize(9.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    `Dicetak: ${new Date().toLocaleString('id-ID')} | Catatan: ${params.histories.length} | Downtime: ${totalDowntime} mnt | Biaya: Rp ${totalCost.toLocaleString('id-ID')}`,
+    14,
+    19.5
+  );
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(11.5);
+  doc.text('1. Catatan Histori Pemeliharaan, Perbaikan & Suku Cadang', 14, 34);
+
+  autoTable(doc, {
+    startY: 37,
+    head: [['Tanggal', 'Kode & Mesin', 'Kategori', 'Judul & Catatan Teknis', 'Teknisi', 'Downtime', 'Suku Cadang & Biaya']],
+    body:
+      params.histories.length > 0
+        ? params.histories.map((h) => [
+            h.eventDate,
+            `${h.machineCode}\n${h.machineName}`,
+            HISTORY_TYPE_META[h.category]?.label || h.category,
+            `${h.title}\n${h.notes}`,
+            h.technicianName,
+            `${h.downtimeMinutes || 0} mnt`,
+            `${h.partsUsed || '-'}\nRp ${(h.costIdr || 0).toLocaleString('id-ID')}`,
+          ])
+        : [['-', '-', '-', 'Belum ada catatan histori mesin pada filter ini', '-', '-', '-']],
+    styles: { fontSize: 8, overflow: 'linebreak' },
+    headStyles: { fillColor: [79, 70, 229] },
+    columnStyles: {
+      0: { cellWidth: 22 },
+      1: { cellWidth: 38 },
+      2: { cellWidth: 30 },
+      3: { cellWidth: 82 },
+      4: { cellWidth: 30 },
+      5: { cellWidth: 20 },
+      6: { cellWidth: 47 },
+    },
+  });
+
+  const afterHistoryY =
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
+  doc.setFontSize(11.5);
+  doc.text('2. Ringkasan Insiden Kerusakan & Jadwal Servis Terkait', 14, afterHistoryY + 10);
+
+  const combinedRelated = [
+    ...params.reports.map((r) => [
+      'Laporan Kerusakan',
+      r.machineCode,
+      `${r.title} (${r.severity.toUpperCase()} / ${r.status.toUpperCase()})`,
+      params.decryptedNotes[r.id] || '[Terenkripsi]',
+      r.assignedTo || r.reporterName,
+    ]),
+    ...params.schedules.map((s) => [
+      'Jadwal Servis',
+      s.machineCode,
+      `${s.title} (${s.maintenanceType} / ${s.status.toUpperCase()})`,
+      s.notes || '-',
+      `${s.dueDate} · ${s.assignedTo || '-'}`,
+    ]),
+  ];
+
+  autoTable(doc, {
+    startY: afterHistoryY + 13,
+    head: [['Sumber', 'Kode Mesin', 'Judul / Status', 'Keterangan', 'PIC / Target']],
+    body:
+      combinedRelated.length > 0
+        ? combinedRelated
+        : [['-', '-', 'Tidak ada insiden kerusakan atau jadwal servis terkait', '-', '-']],
+    styles: { fontSize: 8, overflow: 'linebreak' },
+    headStyles: { fillColor: [30, 41, 59] },
+  });
+
+  doc.save(`MonitoringMesin-Histori-${today}.pdf`);
+}
+
+export async function exportMachineHistoryToExcel(params: {
+  scopeLabel: string;
+  histories: MachineHistoryEntry[];
+  reports: DamageReport[];
+  schedules: ServiceSchedule[];
+  decryptedNotes: Record<string, string>;
+}): Promise<void> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+
+  const historyRows = params.histories.map((h) => ({
+    Tanggal: h.eventDate,
+    KodeMesin: h.machineCode,
+    NamaMesin: h.machineName,
+    Kategori: HISTORY_TYPE_META[h.category]?.label || h.category,
+    Judul: h.title,
+    CatatanTeknis: h.notes,
+    Teknisi: h.technicianName,
+    Downtime_Menit: h.downtimeMinutes || 0,
+    SukuCadang: h.partsUsed || '-',
+    EstimasiBiaya_IDR: h.costIdr || 0,
+  }));
+
+  const relatedReports = params.reports.map((r) => ({
+    KodeMesin: r.machineCode,
+    NamaMesin: r.machineName,
+    Judul: r.title,
+    Severity: r.severity,
+    Status: r.status,
+    Catatan: params.decryptedNotes[r.id] || r.encryptedPayload,
+    Resolusi: r.resolutionNote || '-',
+    Durasi_Menit: r.repairMinutes ?? 0,
+  }));
+
+  const relatedSchedules = params.schedules.map((s) => ({
+    KodeMesin: s.machineCode,
+    NamaMesin: s.machineName,
+    TugasServis: s.title,
+    Tipe: s.maintenanceType,
+    JatuhTempo: s.dueDate,
+    Status: s.status,
+    PIC: s.assignedTo || '-',
+    Catatan: s.notes || '-',
+  }));
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(historyRows), 'Histori Mesin');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(relatedReports), 'Laporan Kerusakan');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(relatedSchedules), 'Jadwal Servis');
+
+  const safeSlug = params.scopeLabel.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 32) || 'Semua';
+  XLSX.writeFile(wb, `MonitoringMesin-Histori-${safeSlug}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+

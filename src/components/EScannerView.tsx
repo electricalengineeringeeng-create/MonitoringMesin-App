@@ -6,26 +6,42 @@ import {
   CameraOff,
   CheckCircle2,
   Download,
+  History,
   QrCode,
   RefreshCw,
   Search,
   Upload,
 } from 'lucide-react';
-import type { Machine, UserRole } from '../types/cmms';
-import { downloadMachineBarcodePng, MachineQrBarcode } from './MachineQrBarcode';
+import {
+  HISTORY_TYPE_META,
+  MACHINE_STATUS_META,
+  type Machine,
+  type MachineHistoryEntry,
+  type UserRole,
+} from '../types/cmms';
+import {
+  buildMachineQrPayload,
+  downloadMachineBarcodePng,
+  MachineQrBarcode,
+  parseMachineQrLookup,
+} from './MachineQrBarcode';
 
 interface EScannerViewProps {
   role: UserRole;
   machines: Machine[];
+  histories?: MachineHistoryEntry[];
   onRecordTelemetry: (machine: Machine) => Promise<void>;
   onOpenReportModal: (machine: Machine) => void;
+  onOpenHistory: (machine: Machine) => void;
 }
 
 export function EScannerView({
   role,
   machines,
+  histories = [],
   onRecordTelemetry,
   onOpenReportModal,
+  onOpenHistory,
 }: EScannerViewProps) {
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -42,15 +58,18 @@ export function EScannerView({
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
 
   const lookupBarcode = (rawCode: string) => {
-    const clean = rawCode.trim().toLowerCase();
-    setLastScannedCode(rawCode.trim());
+    const { displayCode, candidates } = parseMachineQrLookup(rawCode);
+    setLastScannedCode(displayCode);
     const found =
       machines.find(
-        (m) => m.barcode.toLowerCase() === clean || m.code.toLowerCase() === clean
+        (m) =>
+          candidates.includes(m.barcode.toLowerCase()) ||
+          candidates.includes(m.code.toLowerCase()) ||
+          candidates.includes(m.id.toLowerCase())
       ) || null;
     setMatchedMachine(found);
     if (!found) {
-      setScanError(`Kode "${rawCode.trim()}" tidak cocok dengan aset mesin terdaftar.`);
+      setScanError(`Kode "${displayCode}" tidak cocok dengan aset mesin terdaftar.`);
     } else {
       setScanError(null);
     }
@@ -268,9 +287,18 @@ export function EScannerView({
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium mb-1">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Unit Teridentifikasi ({lastScannedCode})</span>
+                  <div className="flex flex-wrap items-center gap-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium mb-1">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Unit Teridentifikasi ({lastScannedCode})
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                        MACHINE_STATUS_META[matchedMachine.status].badgeClass
+                      }`}
+                    >
+                      {MACHINE_STATUS_META[matchedMachine.status].label}
+                    </span>
                   </div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                     {matchedMachine.name}
@@ -283,9 +311,9 @@ export function EScannerView({
                   <div className="p-1.5 bg-white rounded-lg border border-slate-200">
                     <MachineQrBarcode
                       ref={qrContainerRef}
-                      value={matchedMachine.barcode}
+                      value={buildMachineQrPayload(matchedMachine)}
                       size={72}
-                      logoSize={20}
+                      logoSize={16}
                       alt={`Barcode ${matchedMachine.name}`}
                     />
                   </div>
@@ -334,6 +362,68 @@ export function EScannerView({
                 </div>
               </div>
 
+              {/* Embedded Machine History inside Scan Result */}
+              {(() => {
+                const unitHistories = histories.filter((h) => h.machineId === matchedMachine.id);
+                return (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        <History className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        Histori Mesin ({unitHistories.length} Catatan)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onOpenHistory(matchedMachine)}
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Lihat & Edit Semua
+                      </button>
+                    </div>
+                    {unitHistories.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Belum ada catatan histori perawatan untuk mesin ini.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {unitHistories.slice(0, 4).map((h) => {
+                          const meta = HISTORY_TYPE_META[h.category];
+                          return (
+                            <div
+                              key={h.id}
+                              className="p-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                    meta?.badgeClass || ''
+                                  }`}
+                                >
+                                  {meta?.label || h.category}
+                                </span>
+                                <span className="font-mono text-[11px] text-slate-400">
+                                  {h.eventDate}
+                                </span>
+                              </div>
+                              <p className="font-semibold text-slate-900 dark:text-white">
+                                {h.title}
+                              </p>
+                              <p className="text-slate-600 dark:text-slate-300 line-clamp-2">
+                                {h.notes}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Teknisi: {h.technicianName} · Downtime {h.downtimeMinutes || 0} mnt
+                                {h.partsUsed ? ` · Part: ${h.partsUsed}` : ''}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
@@ -360,12 +450,16 @@ export function EScannerView({
                   onClick={async () => {
                     setDownloadingQr(true);
                     try {
+                      const unitHistCount = histories.filter(
+                        (h) => h.machineId === matchedMachine.id
+                      ).length;
                       await downloadMachineBarcodePng({
                         containerEl: qrContainerRef.current,
                         barcode: matchedMachine.barcode,
                         code: matchedMachine.code,
                         name: matchedMachine.name,
                         division: matchedMachine.division,
+                        historySummary: `${unitHistCount} Catatan Histori · Servis ${matchedMachine.lastServiceDate}`,
                       });
                     } catch (err) {
                       setScanError('Gagal mengunduh gambar barcode.');
@@ -378,6 +472,14 @@ export function EScannerView({
                 >
                   <Download className="w-4 h-4" />
                   {downloadingQr ? 'Mengunduh...' : 'Download Barcode'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenHistory(matchedMachine)}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50 dark:bg-indigo-950/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
+                >
+                  <History className="w-4 h-4" />
+                  Buka Histori Mesin
                 </button>
               </div>
             </div>

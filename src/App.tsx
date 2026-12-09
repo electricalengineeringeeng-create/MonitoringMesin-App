@@ -5,6 +5,7 @@ import {
   Bell,
   CalendarClock,
   Cpu,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -41,6 +42,9 @@ const ServiceSchedulesView = lazy(() =>
 const SparePartsView = lazy(() =>
   import('./components/SparePartsView').then((m) => ({ default: m.SparePartsView }))
 );
+const MachineHistoryView = lazy(() =>
+  import('./components/MachineHistoryView').then((m) => ({ default: m.MachineHistoryView }))
+);
 const UserAccessView = lazy(() =>
   import('./components/UserAccessView').then((m) => ({ default: m.UserAccessView }))
 );
@@ -52,6 +56,7 @@ type TabKey =
   | 'reports'
   | 'schedules'
   | 'parts'
+  | 'history'
   | 'users';
 
 const NAV_ITEMS: Array<{ id: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -61,6 +66,7 @@ const NAV_ITEMS: Array<{ id: TabKey; label: string; icon: React.ComponentType<{ 
   { id: 'reports', label: 'Kerusakan', icon: AlertOctagon },
   { id: 'schedules', label: 'Jadwal Servis', icon: CalendarClock },
   { id: 'parts', label: 'Suku Cadang', icon: Package },
+  { id: 'history', label: 'Histori Mesin', icon: History },
   { id: 'users', label: 'Akses & RBAC', icon: Shield },
 ];
 
@@ -85,6 +91,7 @@ function CmmsAppShell() {
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [reportTargetMachine, setReportTargetMachine] = useState<Machine | null>(null);
+  const [historyMachineId, setHistoryMachineId] = useState<string>('all');
   const [e2eePassphrase, setE2eePassphrase] = useState<string>(() => getSavedPassphrase());
   const [e2eeRevision, setE2eeRevision] = useState(0);
   const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -103,6 +110,32 @@ function CmmsAppShell() {
   }, [darkMode]);
 
   const cmms = useCmmsData(e2eePassphrase, e2eeRevision);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
+
+  // Open scanned QR machine history directly when launched from a QR URL (?machine=...&tab=history)
+  useEffect(() => {
+    if (deepLinkHandled || cmms.machines.length === 0 || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const targetMachineParam = params.get('machine') || params.get('barcode') || params.get('scan');
+    const targetTab = params.get('tab');
+    if (targetMachineParam) {
+      const lower = targetMachineParam.trim().toLowerCase();
+      const matched = cmms.machines.find(
+        (m) =>
+          m.id.toLowerCase() === lower ||
+          m.barcode.toLowerCase() === lower ||
+          m.code.toLowerCase() === lower
+      );
+      if (matched) {
+        setHistoryMachineId(matched.id);
+        setActiveTab(targetTab === 'reports' ? 'reports' : 'history');
+      }
+      setDeepLinkHandled(true);
+    } else if (targetTab === 'history') {
+      setActiveTab('history');
+      setDeepLinkHandled(true);
+    }
+  }, [cmms.machines, deepLinkHandled]);
 
   const handleUpdatePassphrase = (next: string) => {
     setSavedPassphrase(next);
@@ -117,6 +150,11 @@ function CmmsAppShell() {
   const handleOpenReportFromMachine = (machine: Machine) => {
     setReportTargetMachine(machine);
     setActiveTab('reports');
+  };
+
+  const handleOpenHistoryFromMachine = (machine: Machine) => {
+    setHistoryMachineId(machine.id);
+    setActiveTab('history');
   };
 
   if (!cmms.authReady || cmms.loadingProfile) {
@@ -320,6 +358,7 @@ function CmmsAppShell() {
                   machines={cmms.machines}
                   telemetryLogs={cmms.telemetryLogs}
                   reports={cmms.reports}
+                  histories={cmms.machineHistories}
                   decryptedNotes={cmms.decryptedNotes}
                   schedules={cmms.schedules}
                   spareParts={cmms.spareParts}
@@ -338,11 +377,14 @@ function CmmsAppShell() {
                 <MachineFleetView
                   role={cmms.userProfile.role}
                   machines={cmms.machines}
+                  histories={cmms.machineHistories}
                   onAddMachine={cmms.addMachine}
                   onUpdateMachinePhoto={cmms.updateMachinePhoto}
                   onUpdateDivision={cmms.updateMachineDivision}
+                  onUpdateStatus={cmms.updateMachineStatus}
                   onRecordTelemetry={cmms.recordIoTSnapshot}
                   onOpenReportModal={handleOpenReportFromMachine}
+                  onOpenHistory={handleOpenHistoryFromMachine}
                   onDeleteMachine={(id) => cmms.deleteRecord('machines', id)}
                 />
               )}
@@ -351,8 +393,10 @@ function CmmsAppShell() {
                 <EScannerView
                   role={cmms.userProfile.role}
                   machines={cmms.machines}
+                  histories={cmms.machineHistories}
                   onRecordTelemetry={cmms.recordIoTSnapshot}
                   onOpenReportModal={handleOpenReportFromMachine}
+                  onOpenHistory={handleOpenHistoryFromMachine}
                 />
               )}
 
@@ -379,8 +423,10 @@ function CmmsAppShell() {
               {activeTab === 'schedules' && (
                 <ServiceSchedulesView
                   role={cmms.userProfile.role}
+                  userProfile={cmms.userProfile}
                   machines={cmms.machines}
                   schedules={cmms.schedules}
+                  spareParts={cmms.spareParts}
                   onAddSchedule={cmms.addServiceSchedule}
                   onUpdateStatus={cmms.updateScheduleStatus}
                   onDeleteSchedule={(id) => cmms.deleteRecord('serviceSchedules', id)}
@@ -398,6 +444,25 @@ function CmmsAppShell() {
                 />
               )}
 
+              {activeTab === 'history' && (
+                <MachineHistoryView
+                  role={cmms.userProfile.role}
+                  userProfile={cmms.userProfile}
+                  machines={cmms.machines}
+                  spareParts={cmms.spareParts}
+                  histories={cmms.machineHistories}
+                  reports={cmms.reports}
+                  decryptedNotes={cmms.decryptedNotes}
+                  schedules={cmms.schedules}
+                  telemetryLogs={cmms.telemetryLogs}
+                  selectedMachineId={historyMachineId}
+                  onSelectMachineId={setHistoryMachineId}
+                  onAddHistory={cmms.addMachineHistory}
+                  onUpdateHistory={cmms.updateMachineHistory}
+                  onDeleteHistory={(id) => cmms.deleteRecord('machineHistories', id)}
+                />
+              )}
+
               {activeTab === 'users' && (
                 <UserAccessView
                   currentUser={cmms.userProfile}
@@ -411,7 +476,7 @@ function CmmsAppShell() {
             </Suspense>
           )}
         </main>
-        <OfflineIndicator />
+        <OfflineIndicator hasPendingSync={cmms.hasPendingSync} />
 
         {/* Mobile Thumb-Zone Bottom Tab Bar (<= 56px height to respect 15% mobile sticky cap) */}
         <nav
@@ -454,7 +519,10 @@ function CmmsAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                activeTab === 'schedules' || activeTab === 'parts' || activeTab === 'users'
+                activeTab === 'schedules' ||
+                activeTab === 'parts' ||
+                activeTab === 'history' ||
+                activeTab === 'users'
                   ? 'text-indigo-600 dark:text-indigo-400'
                   : 'text-slate-500 dark:text-slate-400'
               }`}

@@ -19,6 +19,9 @@ import {
   Database,
   Download,
   FileSpreadsheet,
+  Gauge,
+  Mail,
+  MessageCircle,
   Radio,
   RefreshCw,
   ShieldCheck,
@@ -28,6 +31,7 @@ import type {
   DamageReport,
   EmergencyAlert,
   Machine,
+  MachineHistoryEntry,
   ServiceSchedule,
   SparePart,
   TelemetryLog,
@@ -35,15 +39,22 @@ import type {
 } from '../types/cmms';
 import {
   computeMttrMtbfMetrics,
+  computeOeeMetrics,
   exportAnalyticsAndDamageToPDF,
   exportFullReportToExcel,
 } from '../utils/exportReports';
+import {
+  buildEmailAlertHref,
+  buildWhatsAppAlertHref,
+  getEscalationSettings,
+} from '../utils/notifications';
 
 interface DashboardOverviewProps {
   role: UserRole;
   machines: Machine[];
   telemetryLogs: TelemetryLog[];
   reports: DamageReport[];
+  histories?: MachineHistoryEntry[];
   decryptedNotes: Record<string, string>;
   schedules: ServiceSchedule[];
   spareParts: SparePart[];
@@ -62,6 +73,7 @@ export function DashboardOverview({
   machines,
   telemetryLogs,
   reports,
+  histories = [],
   decryptedNotes,
   schedules,
   spareParts,
@@ -86,6 +98,8 @@ export function DashboardOverview({
   const canOperateSensors =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
 
+  const escalationSettings = useMemo(() => getEscalationSettings(), []);
+
   const divisions = useMemo(() => {
     const set = new Set<string>();
     machines.forEach((m) => set.add(m.division?.trim() || 'Divisi Umum'));
@@ -103,9 +117,20 @@ export function DashboardOverview({
     return reports.filter((r) => ids.has(r.machineId));
   }, [reports, scopedMachines, selectedDivision]);
 
+  const scopedHistories = useMemo(() => {
+    if (selectedDivision === 'all') return histories;
+    const ids = new Set(scopedMachines.map((m) => m.id));
+    return histories.filter((h) => ids.has(h.machineId));
+  }, [histories, scopedMachines, selectedDivision]);
+
   const mttrMtbf = useMemo(
     () => computeMttrMtbfMetrics(scopedMachines, scopedReports),
     [scopedMachines, scopedReports]
+  );
+
+  const oeeMetrics = useMemo(
+    () => computeOeeMetrics(scopedMachines, scopedHistories, scopedReports),
+    [scopedMachines, scopedHistories, scopedReports]
   );
 
   useEffect(() => {
@@ -375,25 +400,55 @@ export function DashboardOverview({
             </div>
           </div>
           <div className="divide-y divide-red-200/70 dark:divide-red-900/50">
-            {activeAlerts.slice(0, 3).map((alertItem) => (
-              <div key={alertItem.id} className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="text-xs sm:text-sm text-red-900 dark:text-red-100">
-                  <span className="font-semibold">{alertItem.machineName}</span>
-                  <span className="mx-2 text-red-400">·</span>
-                  <span>{alertItem.message}</span>
+            {activeAlerts.slice(0, 3).map((alertItem) => {
+              const alertMessage = `[DARURAT MonitoringMesin] ${alertItem.machineName}: ${alertItem.message}`;
+              const waHref = buildWhatsAppAlertHref(escalationSettings.whatsappNumber, alertMessage);
+              const mailHref = buildEmailAlertHref(
+                escalationSettings.escalationEmail,
+                `[DARURAT] ${alertItem.machineName}`,
+                `${alertMessage}\n\nSegera periksa mesin pada aplikasi MonitoringMesin.`
+              );
+              return (
+                <div
+                  key={alertItem.id}
+                  className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="text-xs sm:text-sm text-red-900 dark:text-red-100">
+                    <span className="font-semibold">{alertItem.machineName}</span>
+                    <span className="mx-2 text-red-400">·</span>
+                    <span>{alertItem.message}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp
+                    </a>
+                    <a
+                      href={mailHref}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Email
+                    </a>
+                    {canOperateSensors && (
+                      <button
+                        type="button"
+                        onClick={() => onAcknowledgeAlert(alertItem.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Konfirmasi Tangani
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {canOperateSensors && (
-                  <button
-                    type="button"
-                    onClick={() => onAcknowledgeAlert(alertItem.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Konfirmasi Tangani
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -461,8 +516,8 @@ export function DashboardOverview({
         </button>
       </div>
 
-      {/* Reliability Engineering Metrics (MTTR & MTBF) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Reliability Engineering Metrics (MTTR, MTBF & OEE) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -472,7 +527,7 @@ export function DashboardOverview({
               {mttrMtbf.mttrMinutes > 0 ? `${mttrMtbf.mttrMinutes} Menit` : 'Belum Ada Data'}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Rata-rata durasi pemulihan dari {mttrMtbf.measuredRepairs} perbaikan selesai
+              Rata-rata pemulihan ({mttrMtbf.measuredRepairs} selesai)
             </p>
           </div>
           <Clock className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0 opacity-85" />
@@ -487,11 +542,30 @@ export function DashboardOverview({
               {mttrMtbf.mtbfHours} Jam
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Estimasi jeda antar gangguan berdasarkan {scopedMachines.length} unit aktif
+              Jeda antar gangguan ({scopedMachines.length} unit aktif)
             </p>
           </div>
           <ShieldCheck className="w-8 h-8 text-emerald-600 dark:text-emerald-400 shrink-0 opacity-85" />
         </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('history')}
+          className="text-left p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors flex items-center justify-between gap-4"
+        >
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              OEE Armada
+            </p>
+            <div className="font-mono text-2xl font-bold text-indigo-600 dark:text-indigo-400 tabular-nums mt-1">
+              {oeeMetrics.oeePercent}%
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
+              Avail {oeeMetrics.availabilityPercent}% · Perf {oeeMetrics.performancePercent}% · Qual {oeeMetrics.qualityPercent}%
+            </p>
+          </div>
+          <Gauge className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0 opacity-85" />
+        </button>
       </div>
 
       {/* Visual Performance Charts */}

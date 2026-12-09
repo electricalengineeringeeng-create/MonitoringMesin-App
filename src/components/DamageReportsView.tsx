@@ -623,9 +623,12 @@ export function DamageReportsView({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
               {resolveTarget.machineCode} — {resolveTarget.title}
             </p>
+            <div className="mb-4 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-[11px] text-emerald-800 dark:text-emerald-200">
+              Menyelesaikan perbaikan akan otomatis mencatat entri baru ke <strong>Histori Mesin</strong> beserta durasi &amp; suku cadang.
+            </div>
             <form onSubmit={handleConfirmResolve} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">

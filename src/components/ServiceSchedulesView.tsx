@@ -1,17 +1,69 @@
 import { useState } from 'react';
-import { CalendarClock, CheckCircle2, Plus, Trash2, X } from 'lucide-react';
-import type {
-  Machine,
-  MaintenanceType,
-  ScheduleStatus,
-  ServiceSchedule,
-  UserRole,
+import {
+  CalendarClock,
+  Camera,
+  CheckCircle2,
+  ClipboardCheck,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  DEFAULT_MAINTENANCE_CHECKLISTS,
+  MACHINE_PHOTO_PRESETS,
+  MACHINE_STATUS_META,
+  type ChecklistStatus,
+  type Machine,
+  type MaintenanceType,
+  type ScheduleStatus,
+  type ServiceSchedule,
+  type SparePart,
+  type UserProfile,
+  type UserRole,
+  type WorkOrderChecklistItem,
 } from '../types/cmms';
+import { PhotoEditorModal } from './PhotoEditorModal';
+
+const TASK_BLOCK_HEADER = '[Daftar Tugas Servis]';
+
+function extractScheduleTasks(schedule: ServiceSchedule): string[] {
+  const notesText = schedule.notes || '';
+  if (notesText.includes(TASK_BLOCK_HEADER)) {
+    const afterHeader = notesText.split(TASK_BLOCK_HEADER)[1] || '';
+    const block = afterHeader.split(/\n\n|Checklist Inspeksi:/)[0] || '';
+    const lines = block
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length > 0) return lines.slice(0, 5);
+  }
+  if (schedule.title.includes(' | ')) {
+    const parts = schedule.title
+      .split(/\s+\|\s+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length > 0) return parts.slice(0, 5);
+  }
+  return [schedule.title];
+}
+
+function stripTaskBlockFromNotes(notes?: string): string {
+  if (!notes) return '';
+  if (!notes.includes(TASK_BLOCK_HEADER)) return notes;
+  const idx = notes.indexOf(TASK_BLOCK_HEADER);
+  const afterHeader = notes.slice(idx + TASK_BLOCK_HEADER.length);
+  const splitIdx = afterHeader.search(/\n\n|Checklist Inspeksi:/);
+  if (splitIdx === -1) return notes.slice(0, idx).trim();
+  const rest = afterHeader.slice(splitIdx).trim();
+  return [notes.slice(0, idx).trim(), rest].filter(Boolean).join('\n\n');
+}
 
 interface ServiceSchedulesViewProps {
   role: UserRole;
+  userProfile?: UserProfile;
   machines: Machine[];
   schedules: ServiceSchedule[];
+  spareParts?: SparePart[];
   onAddSchedule: (input: {
     machine: Machine;
     title: string;
@@ -21,45 +73,150 @@ interface ServiceSchedulesViewProps {
     assignedTo?: string;
     notes?: string;
   }) => Promise<void>;
-  onUpdateStatus: (schedule: ServiceSchedule, status: ScheduleStatus) => Promise<void>;
+  onUpdateStatus: (
+    schedule: ServiceSchedule,
+    status: ScheduleStatus,
+    notes?: string,
+    workOrderExtra?: {
+      downtimeMinutes?: number;
+      technicianName?: string;
+      consumedPart?: { part: SparePart; quantity: number };
+      checklistResults?: WorkOrderChecklistItem[];
+      photoDataUrl?: string;
+    }
+  ) => Promise<void>;
   onDeleteSchedule: (scheduleId: string) => Promise<void>;
 }
 
 export function ServiceSchedulesView({
   role,
+  userProfile,
   machines,
   schedules,
+  spareParts = [],
   onAddSchedule,
   onUpdateStatus,
   onDeleteSchedule,
 }: ServiceSchedulesViewProps) {
   const [showModal, setShowModal] = useState(false);
   const [machineId, setMachineId] = useState(machines[0]?.id || '');
-  const [title, setTitle] = useState('');
+  const [taskTitles, setTaskTitles] = useState<string[]>(['']);
+  const [taskError, setTaskError] = useState<string | null>(null);
   const [maintenanceType, setMaintenanceType] = useState<MaintenanceType>('preventive');
   const [dueDate, setDueDate] = useState(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
   const [priority, setPriority] = useState<'normal' | 'urgent'>('normal');
   const [assignedTo, setAssignedTo] = useState('');
   const [notes, setNotes] = useState('');
 
+  // Work Order Completion Checklist Modal
+  const [woSchedule, setWoSchedule] = useState<ServiceSchedule | null>(null);
+  const [woChecklist, setWoChecklist] = useState<WorkOrderChecklistItem[]>([]);
+  const [customCheckInput, setCustomCheckInput] = useState('');
+  const [woTech, setWoTech] = useState('');
+  const [woDowntime, setWoDowntime] = useState('45');
+  const [woPartId, setWoPartId] = useState('');
+  const [woPartQty, setWoPartQty] = useState(1);
+  const [woNotes, setWoNotes] = useState('');
+  const [woPhotoUrl, setWoPhotoUrl] = useState('');
+  const [editingWoPhoto, setEditingWoPhoto] = useState(false);
+  const [completingWo, setCompletingWo] = useState(false);
+
   const canCreateOrUpdate =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
   const canDelete = role === 'admin' || role === 'manager';
 
+  const openWorkOrderChecklist = (schedule: ServiceSchedule) => {
+    const tasks = extractScheduleTasks(schedule);
+    const defaults = DEFAULT_MAINTENANCE_CHECKLISTS[schedule.maintenanceType] || DEFAULT_MAINTENANCE_CHECKLISTS.preventive;
+    const taskCheckItems: WorkOrderChecklistItem[] = tasks.map((taskLabel, idx) => ({
+      id: `task-${idx}`,
+      label: `Tugas ${taskLabel.replace(/^\d+\.\s*/, `${idx + 1}. `)}`,
+      status: 'pass',
+    }));
+    const defaultCheckItems: WorkOrderChecklistItem[] = defaults.map((label, idx) => ({
+      id: `chk-${idx}`,
+      label,
+      status: 'pass',
+    }));
+    setWoSchedule(schedule);
+    setWoChecklist([...taskCheckItems, ...defaultCheckItems]);
+    setCustomCheckInput('');
+    setWoTech(schedule.assignedTo || userProfile?.displayName || 'Teknisi');
+    setWoDowntime('45');
+    setWoPartId('');
+    setWoPartQty(1);
+    setWoNotes(stripTaskBlockFromNotes(schedule.notes));
+    setWoPhotoUrl('');
+  };
+
+  const handleCompleteWorkOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!woSchedule) return;
+    setCompletingWo(true);
+    try {
+      const chosenPart = spareParts.find((p) => p.id === woPartId);
+      const tasks = extractScheduleTasks(woSchedule);
+      const taskBlock =
+        tasks.length > 1
+          ? `${TASK_BLOCK_HEADER}\n${tasks
+              .map((t, idx) => (/^\d+\./.test(t) ? t : `${idx + 1}. ${t}`))
+              .join('\n')}`
+          : '';
+      const combinedNotes = [taskBlock, woNotes.trim() || stripTaskBlockFromNotes(woSchedule.notes)]
+        .filter(Boolean)
+        .join('\n\n');
+
+      await onUpdateStatus(woSchedule, 'completed', combinedNotes, {
+        downtimeMinutes: Math.max(0, Number(woDowntime) || 0),
+        technicianName: woTech.trim() || userProfile?.displayName || 'Teknisi',
+        checklistResults: woChecklist,
+        consumedPart:
+          chosenPart && woPartQty > 0
+            ? { part: chosenPart, quantity: Math.min(chosenPart.stock, woPartQty) }
+            : undefined,
+        photoDataUrl: woPhotoUrl,
+      });
+      setWoSchedule(null);
+    } finally {
+      setCompletingWo(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const machine = machines.find((m) => m.id === machineId) || machines[0];
-    if (!machine || !title.trim()) return;
+    const cleanedTasks = taskTitles
+      .map((t) => t.trim().replace(/^\d+\.\s*/, ''))
+      .filter((t) => t.length > 0)
+      .slice(0, 5);
+    if (!machine || cleanedTasks.length === 0) {
+      setTaskError('Isi minimal 1 nama tugas servis.');
+      return;
+    }
+    if (cleanedTasks.some((t) => t.length < 3)) {
+      setTaskError('Setiap nama tugas servis minimal 3 karakter.');
+      return;
+    }
+    setTaskError(null);
+    const numberedTasks = cleanedTasks.map((t, idx) => `${idx + 1}. ${t}`);
+    const joinedTitle = numberedTasks.join(' | ');
+    const safeTitle = joinedTitle.length <= 160 ? joinedTitle : `${joinedTitle.slice(0, 157)}...`;
+    const taskBlock =
+      numberedTasks.length > 1 || joinedTitle.length > 160
+        ? `${TASK_BLOCK_HEADER}\n${numberedTasks.join('\n')}`
+        : '';
+    const combinedNotes = [taskBlock, notes.trim()].filter(Boolean).join('\n\n');
+
     await onAddSchedule({
       machine,
-      title,
+      title: safeTitle,
       maintenanceType,
       dueDate,
       priority,
       assignedTo,
-      notes,
+      notes: combinedNotes,
     });
-    setTitle('');
+    setTaskTitles(['']);
     setNotes('');
     setShowModal(false);
   };
@@ -107,16 +264,39 @@ export function ServiceSchedulesView({
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
             {schedules.map((s) => {
               const isOverdue = s.status !== 'completed' && (s.dueDate < today || s.status === 'overdue');
+              const linkedMachine = machines.find((m) => m.id === s.machineId);
+              const machineStatusMeta = linkedMachine ? MACHINE_STATUS_META[linkedMachine.status] : null;
+              const tasks = extractScheduleTasks(s);
+              const cleanNotes = stripTaskBlockFromNotes(s.notes);
               return (
                 <div key={s.id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {s.machineCode} · {s.machineName}
-                      </p>
-                      <h3 className="font-medium text-sm text-slate-900 dark:text-white mt-0.5">
-                        {s.title}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {s.machineCode} · {s.machineName}
+                        </p>
+                        {machineStatusMeta && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${machineStatusMeta.badgeClass}`}
+                          >
+                            {machineStatusMeta.label}
+                          </span>
+                        )}
+                      </div>
+                      {tasks.length > 1 ? (
+                        <ul className="mt-1 space-y-0.5 text-sm font-medium text-slate-900 dark:text-white">
+                          {tasks.map((taskLine, idx) => (
+                            <li key={idx}>
+                              {/^\d+\./.test(taskLine) ? taskLine : `${idx + 1}. ${taskLine}`}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <h3 className="font-medium text-sm text-slate-900 dark:text-white mt-0.5">
+                          {s.title}
+                        </h3>
+                      )}
                     </div>
                     <span
                       className={`text-xs font-semibold shrink-0 ${
@@ -131,9 +311,9 @@ export function ServiceSchedulesView({
                     </span>
                   </div>
 
-                  {s.notes && (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      {s.notes}
+                  {cleanNotes && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed whitespace-pre-line">
+                      {cleanNotes}
                     </p>
                   )}
 
@@ -149,11 +329,11 @@ export function ServiceSchedulesView({
                       {canCreateOrUpdate && s.status !== 'completed' && (
                         <button
                           type="button"
-                          onClick={() => onUpdateStatus(s, 'completed')}
+                          onClick={() => openWorkOrderChecklist(s)}
                           className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
-                          Selesaikan Servis
+                          <ClipboardCheck className="w-4 h-4" />
+                          Checklist & Selesaikan
                         </button>
                       )}
                       {canDelete && (
@@ -189,19 +369,42 @@ export function ServiceSchedulesView({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {schedules.map((s) => {
                   const isOverdue = s.status !== 'completed' && (s.dueDate < today || s.status === 'overdue');
+                  const linkedMachine = machines.find((m) => m.id === s.machineId);
+                  const machineStatusMeta = linkedMachine ? MACHINE_STATUS_META[linkedMachine.status] : null;
+                  const tasks = extractScheduleTasks(s);
+                  const cleanNotes = stripTaskBlockFromNotes(s.notes);
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-3.5 px-4">
-                        <p className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                          {s.machineCode}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
+                            {s.machineCode}
+                          </p>
+                          {machineStatusMeta && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${machineStatusMeta.badgeClass}`}
+                            >
+                              {machineStatusMeta.label}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">{s.machineName}</p>
                       </td>
                       <td className="py-3.5 px-4">
-                        <p className="font-medium text-slate-900 dark:text-white">{s.title}</p>
-                        {s.notes && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
-                            {s.notes}
+                        {tasks.length > 1 ? (
+                          <ul className="space-y-0.5 text-sm font-medium text-slate-900 dark:text-white">
+                            {tasks.map((taskLine, idx) => (
+                              <li key={idx}>
+                                {/^\d+\./.test(taskLine) ? taskLine : `${idx + 1}. ${taskLine}`}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="font-medium text-slate-900 dark:text-white">{s.title}</p>
+                        )}
+                        {cleanNotes && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                            {cleanNotes}
                           </p>
                         )}
                       </td>
@@ -225,11 +428,11 @@ export function ServiceSchedulesView({
                           {canCreateOrUpdate && s.status !== 'completed' && (
                             <button
                               type="button"
-                              onClick={() => onUpdateStatus(s, 'completed')}
+                              onClick={() => openWorkOrderChecklist(s)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Selesaikan
+                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              Work Order
                             </button>
                           )}
                           {canDelete && (
@@ -282,25 +485,66 @@ export function ServiceSchedulesView({
                 >
                   {machines.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.code} — {m.name}
+                      {m.code} — {m.name} [{MACHINE_STATUS_META[m.status].label}]
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Nama Tugas Servis
-                </label>
-                <input
-                  required
-                  minLength={3}
-                  maxLength={160}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Mis. Penggantian oli gearbox dan cek vibrasi"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Nama Tugas Servis (1 – 5 Tugas Bernomor)
+                  </label>
+                  {taskTitles.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setTaskTitles((prev) => (prev.length < 5 ? [...prev, ''] : prev))}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tambah Tugas ({taskTitles.length}/5)
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-0.5">
+                  {taskTitles.map((taskVal, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <span className="w-7 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center font-mono text-xs font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        required={idx === 0}
+                        minLength={idx === 0 ? 3 : undefined}
+                        maxLength={120}
+                        value={taskVal}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setTaskError(null);
+                          setTaskTitles((prev) => prev.map((item, i) => (i === idx ? next : item)));
+                        }}
+                        placeholder={`Tugas servis ke-${idx + 1} (mis. Penggantian oli gearbox)`}
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                      />
+                      {taskTitles.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTaskTitles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`Hapus tugas ${idx + 1}`}
+                          className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600 shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {taskError && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{taskError}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -389,6 +633,234 @@ export function ServiceSchedulesView({
           </div>
         </div>
       )}
+
+      {/* Work Order & Inspection Checklist Completion Modal */}
+      {woSchedule && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ClipboardCheck className="w-5 h-5 text-emerald-600" />
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    Work Order & Checklist Inspeksi Servis
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {woSchedule.machineCode} · {woSchedule.machineName} — {woSchedule.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWoSchedule(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mb-4 p-3 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Menyelesaikan Work Order ini akan <strong>otomatis mengisi Histori Mesin</strong>, memotong stok suku cadang, dan memperbarui jadwal servis berikutnya.
+              </span>
+            </div>
+
+            <form onSubmit={handleCompleteWorkOrder} className="space-y-4">
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Daftar Poin Pemeriksaan ({woChecklist.filter((c) => c.status === 'pass').length}/
+                  {woChecklist.length} OK)
+                </label>
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {woChecklist.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                        {item.label}
+                      </span>
+                      <div className="grid grid-cols-3 gap-1 shrink-0">
+                        {(
+                          [
+                            { key: 'pass', label: 'OK', cls: 'bg-emerald-600 text-white' },
+                            { key: 'fail', label: 'Temuan', cls: 'bg-rose-600 text-white' },
+                            { key: 'na', label: 'N/A', cls: 'bg-slate-600 text-white' },
+                          ] as Array<{ key: ChecklistStatus; label: string; cls: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() =>
+                              setWoChecklist((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, status: opt.key } : x))
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
+                              item.status === opt.key
+                                ? opt.cls
+                                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customCheckInput}
+                    onChange={(e) => setCustomCheckInput(e.target.value)}
+                    placeholder="Tambah poin pemeriksaan tambahan..."
+                    className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = customCheckInput.trim();
+                      if (!clean) return;
+                      setWoChecklist((prev) => [
+                        ...prev,
+                        { id: `chk-${Date.now()}`, label: clean, status: 'pass' },
+                      ]);
+                      setCustomCheckInput('');
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    + Tambah Poin
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Teknisi Pelaksana
+                  </label>
+                  <input
+                    required
+                    value={woTech}
+                    onChange={(e) => setWoTech(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Durasi / Downtime Servis (Menit)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    value={woDowntime}
+                    onChange={(e) => setWoDowntime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Suku Cadang Terpakai (Opsional)
+                  </label>
+                  <select
+                    value={woPartId}
+                    onChange={(e) => setWoPartId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                  >
+                    <option value="">Tidak ada pemakaian suku cadang</option>
+                    {spareParts.map((p) => (
+                      <option key={p.id} value={p.id} disabled={p.stock <= 0}>
+                        {p.partNumber} — {p.name} (Stok: {p.stock} {p.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Jumlah
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    disabled={!woPartId}
+                    value={woPartQty}
+                    onChange={(e) => setWoPartQty(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-mono disabled:opacity-50"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Catatan Hasil Pekerjaan
+                </label>
+                <textarea
+                  rows={2}
+                  value={woNotes}
+                  onChange={(e) => setWoNotes(e.target.value)}
+                  placeholder="Ringkasan hasil servis, temuan komponen, atau rekomendasi lanjutan..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingWoPhoto(true)}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-indigo-600" />
+                    {woPhotoUrl ? 'Edit Foto Dokumentasi' : 'Tambah Foto Dokumentasi'}
+                  </button>
+                  {woPhotoUrl && (
+                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                      Foto siap dilampirkan
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setWoSchedule(null)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={completingWo}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold"
+                  >
+                    {completingWo ? 'Menyimpan...' : 'Selesaikan & Catat Histori'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <PhotoEditorModal
+        isOpen={editingWoPhoto}
+        title="Foto Dokumentasi Work Order"
+        subtitle={woSchedule ? `${woSchedule.machineCode} — ${woSchedule.title}` : undefined}
+        initialUrl={woPhotoUrl}
+        presets={MACHINE_PHOTO_PRESETS}
+        allowUrlInput
+        allowRemove
+        onClose={() => setEditingWoPhoto(false)}
+        onSave={(nextUrl) => setWoPhotoUrl(nextUrl)}
+      />
     </div>
   );
 }

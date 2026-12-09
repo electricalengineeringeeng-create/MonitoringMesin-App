@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, Monitor, Smartphone, WifiOff, X } from 'lucide-react';
+import { Check, Copy, Download, Monitor, RefreshCw, Smartphone, WifiOff, X } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -290,7 +290,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
   );
 }
 
-export function OfflineIndicator() {
+export function OfflineIndicator({ hasPendingSync = false }: { hasPendingSync?: boolean }) {
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -308,12 +308,23 @@ export function OfflineIndicator() {
     };
   }, []);
 
-  if (isOnline) return null;
+  if (isOnline && !hasPendingSync) return null;
+
+  if (!isOnline) {
+    return (
+      <div className="fixed bottom-20 lg:bottom-4 left-4 right-4 sm:right-auto z-40 inline-flex items-center justify-center sm:justify-start gap-2 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/95 px-3.5 py-2 text-xs font-medium text-amber-900 dark:text-amber-100 shadow-lg">
+        <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+        <span>
+          Mode Offline Lapangan — Data & foto disimpan di antrean perangkat dan otomatis terkirim saat online.
+        </span>
+      </div>
+    );
+  }
 
   return (
-    <div className="fixed bottom-20 lg:bottom-4 left-4 right-4 sm:right-auto z-40 inline-flex items-center justify-center sm:justify-start gap-2 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/95 px-3.5 py-2 text-xs font-medium text-amber-900 dark:text-amber-100 shadow-lg">
-      <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-      <span>Mode Offline — Menggunakan cache lokal Firestore & PWA.</span>
+    <div className="fixed bottom-20 lg:bottom-4 left-4 right-4 sm:right-auto z-40 inline-flex items-center justify-center sm:justify-start gap-2 rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/95 px-3.5 py-2 text-xs font-medium text-indigo-900 dark:text-indigo-100 shadow-lg">
+      <RefreshCw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 animate-spin shrink-0" />
+      <span>Menyinkronkan antrean data offline ke Firebase...</span>
     </div>
   );
 }

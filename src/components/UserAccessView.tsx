@@ -1,12 +1,30 @@
 import { useMemo, useState } from 'react';
-import { BellRing, Check, History, Search, Shield, UserCheck, Users, X } from 'lucide-react';
+import {
+  BellRing,
+  Check,
+  History,
+  Mail,
+  MessageCircle,
+  Search,
+  Send,
+  Shield,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   DEFAULT_DEPARTMENTS,
   ROLE_LABELS,
   type AuditLog,
+  type EscalationSettings,
   type UserProfile,
   type UserRole,
 } from '../types/cmms';
+import {
+  getEscalationSettings,
+  saveEscalationSettings,
+  triggerEmergencyPush,
+} from '../utils/notifications';
 
 interface UserAccessViewProps {
   currentUser: UserProfile;
@@ -105,6 +123,28 @@ export function UserAccessView({
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [escalation, setEscalation] = useState<EscalationSettings>(() => getEscalationSettings());
+  const [escalationSaved, setEscalationSaved] = useState(false);
+  const [pushTestStatus, setPushTestStatus] = useState<string | null>(null);
+
+  const handleSaveEscalation = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveEscalationSettings(escalation);
+    setEscalationSaved(true);
+    window.setTimeout(() => setEscalationSaved(false), 2500);
+  };
+
+  const handleTestPush = async () => {
+    if (pushPermission !== 'granted') {
+      await onRequestPush();
+    }
+    triggerEmergencyPush(
+      'Uji Notifikasi MonitoringMesin',
+      'Push notifikasi background PWA & alarm audio darurat berfungsi normal.'
+    );
+    setPushTestStatus('Uji notifikasi & alarm audio telah dikirim ke perangkat ini.');
+    window.setTimeout(() => setPushTestStatus(null), 4000);
+  };
 
   const roleCounts = useMemo(() => {
     const counts: Record<UserRole, number> = {
@@ -296,6 +336,101 @@ export function UserAccessView({
         </div>
       ) : (
         <>
+          {/* Notification Escalation Settings (PWA Push, WhatsApp & Email) */}
+          <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Eskalasi Notifikasi Darurat (Push PWA, WhatsApp & Email)
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Atur nomor WhatsApp PIC dan email eskalasi untuk peringatan kondisi mesin kritis di Dasbor Analitik.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleTestPush}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Uji Push & Alarm
+              </button>
+            </div>
+
+            {pushTestStatus && (
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 px-3 py-2 rounded-lg">
+                {pushTestStatus}
+              </p>
+            )}
+
+            <form onSubmit={handleSaveEscalation} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div className="md:col-span-4">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  Nomor WhatsApp PIC Eskalasi
+                </label>
+                <input
+                  type="tel"
+                  value={escalation.whatsappNumber}
+                  onChange={(e) =>
+                    setEscalation((prev) => ({ ...prev, whatsappNumber: e.target.value }))
+                  }
+                  placeholder="Contoh: 081234567890 atau 62812..."
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm"
+                />
+              </div>
+
+              <div className="md:col-span-5">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                  Email Eskalasi Tim Maintenance
+                </label>
+                <input
+                  type="email"
+                  value={escalation.escalationEmail}
+                  onChange={(e) =>
+                    setEscalation((prev) => ({ ...prev, escalationEmail: e.target.value }))
+                  }
+                  placeholder="Contoh: maintenance@pabrik.co.id"
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm"
+                />
+              </div>
+
+              <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-3">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={escalation.autoNotifyCritical}
+                    onChange={(e) =>
+                      setEscalation((prev) => ({
+                        ...prev,
+                        autoNotifyCritical: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  Auto Push Kritis
+                </label>
+                <button
+                  type="submit"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors shrink-0"
+                >
+                  {escalationSaved ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      Tersimpan
+                    </>
+                  ) : (
+                    'Simpan Kontak'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+
           {/* Role Hierarchy Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {ORDERED_ROLES.map((r) => {

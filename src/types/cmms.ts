@@ -9,6 +9,37 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   operator: 'Operator',
 };
 export type MachineStatus = 'operational' | 'warning' | 'critical' | 'maintenance';
+
+export const MACHINE_STATUS_META: Record<
+  MachineStatus,
+  { label: string; colorClass: string; badgeClass: string }
+> = {
+  operational: {
+    label: 'Operasional',
+    colorClass: 'text-emerald-600 dark:text-emerald-400',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
+  },
+  warning: {
+    label: 'Peringatan',
+    colorClass: 'text-amber-600 dark:text-amber-400',
+    badgeClass:
+      'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+  },
+  critical: {
+    label: 'Kritis',
+    colorClass: 'text-red-600 dark:text-red-400',
+    badgeClass:
+      'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800',
+  },
+  maintenance: {
+    label: 'Perawatan',
+    colorClass: 'text-indigo-600 dark:text-indigo-400',
+    badgeClass:
+      'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800',
+  },
+};
+
 export type ReportSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type ReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export type MaintenanceType = 'preventive' | 'calibration' | 'inspection' | 'overhaul';
@@ -168,6 +199,101 @@ export interface EmergencyAlert {
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type MachineHistoryType =
+  | 'preventive'
+  | 'corrective'
+  | 'parts_replacement'
+  | 'calibration'
+  | 'inspection';
+
+export const HISTORY_TYPE_META: Record<
+  MachineHistoryType,
+  { label: string; badgeClass: string }
+> = {
+  preventive: {
+    label: 'Servis Rutin',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800',
+  },
+  corrective: {
+    label: 'Perbaikan',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
+  },
+  parts_replacement: {
+    label: 'Ganti Suku Cadang',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+  },
+  calibration: {
+    label: 'Kalibrasi',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
+  },
+  inspection: {
+    label: 'Inspeksi',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
+  },
+};
+
+export interface MachineHistoryEntry {
+  id: string;
+  machineId: string;
+  machineCode: string;
+  machineName: string;
+  eventDate: string;
+  category: MachineHistoryType;
+  title: string;
+  notes: string;
+  technicianName: string;
+  downtimeMinutes: number;
+  partsUsed?: string;
+  costIdr?: number;
+  photoDataUrl?: string;
+  createdBy: string;
+  updatedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ChecklistStatus = 'pass' | 'fail' | 'na';
+
+export interface WorkOrderChecklistItem {
+  id: string;
+  label: string;
+  status: ChecklistStatus;
+}
+
+export const DEFAULT_MAINTENANCE_CHECKLISTS: Record<MaintenanceType, string[]> = {
+  preventive: [
+    'Periksa level & kualitas oli pelumas / hidrolik',
+    'Bersihkan filter udara, strainer & saluran pendingin',
+    'Cek kekencangan baut, coupling, belt & bearing',
+    'Periksa suhu kerja, suara & getaran abnormal',
+    'Uji fungsi tombol Emergency Stop & pelindung keselamatan',
+  ],
+  calibration: [
+    'Verifikasi titik nol (zeroing) & referensi awal',
+    'Uji akurasi pembacaan sensor terhadap alat ukur standar',
+    'Lakukan penyetelan deviasi & backlash mekanis',
+    'Catat nilai toleransi akhir setelah kalibrasi',
+  ],
+  inspection: [
+    'Pemeriksaan visual kebocoran oli, retak atau korosi',
+    'Periksa panel kelistrikan, kabel & konektor sensor',
+    'Catat parameter suhu, vibrasi & tekanan operasional',
+    'Pastikan stiker QR/Barcode & label K3 terbaca jelas',
+  ],
+  overhaul: [
+    'Pembongkaran & evaluasi komponen mekanis aus',
+    'Penggantian bearing, seal, gasket atau suku cadang kritis',
+    'Pembersihan menyeluruh, pelumasan ulang & perakitan presisi',
+    'Uji jalan beban bertahap (running test) bebas anomali',
+  ],
+};
+
+export interface EscalationSettings {
+  whatsappNumber: string;
+  escalationEmail: string;
+  autoNotifyCritical: boolean;
 }
 
 export interface AuditLog {

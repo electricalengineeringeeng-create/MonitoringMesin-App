@@ -282,6 +282,36 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidMachineHistory(data) {
+      return data.keys().hasAll([
+          'machineId', 'machineCode', 'machineName', 'eventDate', 'category',
+          'title', 'notes', 'technicianName', 'downtimeMinutes',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'machineId', 'machineCode', 'machineName', 'eventDate', 'category',
+          'title', 'notes', 'technicianName', 'downtimeMinutes',
+          'partsUsed', 'costIdr', 'photoDataUrl',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.machineId)
+        && data.machineCode is string && data.machineCode.size() >= 1 && data.machineCode.size() <= 32
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 120
+        && data.eventDate is string && data.eventDate.size() >= 8 && data.eventDate.size() <= 20
+        && data.category in ['preventive', 'corrective', 'parts_replacement', 'calibration', 'inspection']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.notes is string && data.notes.size() >= 1 && data.notes.size() <= 2000
+        && data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 120
+        && data.downtimeMinutes is number && data.downtimeMinutes >= 0 && data.downtimeMinutes <= 100000
+        && (!('partsUsed' in data) || (data.partsUsed is string && data.partsUsed.size() <= 300))
+        && (!('costIdr' in data) || (data.costIdr is number && data.costIdr >= 0 && data.costIdr <= 1000000000))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 280000))
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrManager());
@@ -511,6 +541,31 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /machineHistories/{historyId} {
+      allow get: if isValidId(historyId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(historyId)
+        && isTechnicianOrAbove()
+        && isValidMachineHistory(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && machineExists(incoming().machineId);
+
+      allow update: if isValidId(historyId)
+        && isTechnicianOrAbove()
+        && isValidMachineHistory(incoming())
+        && incoming().machineId == existing().machineId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(historyId) && isAdminOrManager();
     }
   }
 }

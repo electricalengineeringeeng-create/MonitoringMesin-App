@@ -1,5 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
-import { downloadMachineBarcodePng, MachineQrBarcode } from './MachineQrBarcode';
+import {
+  buildMachineQrPayload,
+  downloadMachineBarcodePng,
+  MachineQrBarcode,
+} from './MachineQrBarcode';
 import { PhotoEditorModal } from './PhotoEditorModal';
 import { exportBatchBarcodesToPDF } from '../utils/exportReports';
 import {
@@ -10,6 +14,7 @@ import {
   Cpu,
   Download,
   Gauge,
+  History,
   LayoutGrid,
   Layers,
   Pencil,
@@ -25,8 +30,11 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_DIVISIONS,
+  HISTORY_TYPE_META,
   type Machine,
+  type MachineHistoryEntry,
   MACHINE_PHOTO_PRESETS,
+  MACHINE_STATUS_META,
   type MachineStatus,
   type UserRole,
 } from '../types/cmms';
@@ -34,6 +42,7 @@ import {
 interface MachineFleetViewProps {
   role: UserRole;
   machines: Machine[];
+  histories?: MachineHistoryEntry[];
   onAddMachine: (payload: {
     code: string;
     barcode: string;
@@ -41,32 +50,31 @@ interface MachineFleetViewProps {
     division: string;
     category: string;
     location: string;
+    status?: MachineStatus;
     serviceIntervalDays: number;
     nextServiceDate: string;
     imageUrl?: string;
   }) => Promise<void>;
   onUpdateMachinePhoto: (machineId: string, imageUrl: string) => Promise<void>;
   onUpdateDivision: (machineId: string, division: string) => Promise<void>;
+  onUpdateStatus: (machineId: string, status: MachineStatus) => Promise<void>;
   onRecordTelemetry: (machine: Machine) => Promise<void>;
   onOpenReportModal: (machine: Machine) => void;
+  onOpenHistory: (machine: Machine) => void;
   onDeleteMachine: (machineId: string) => Promise<void>;
 }
-
-const STATUS_META: Record<MachineStatus, { label: string; colorClass: string }> = {
-  operational: { label: 'Operasional', colorClass: 'text-emerald-600 dark:text-emerald-400' },
-  warning: { label: 'Peringatan', colorClass: 'text-amber-600 dark:text-amber-400' },
-  critical: { label: 'Kritis', colorClass: 'text-red-600 dark:text-red-400' },
-  maintenance: { label: 'Perawatan', colorClass: 'text-indigo-600 dark:text-indigo-400' },
-};
 
 export function MachineFleetView({
   role,
   machines,
+  histories = [],
   onAddMachine,
   onUpdateMachinePhoto,
   onUpdateDivision,
+  onUpdateStatus,
   onRecordTelemetry,
   onOpenReportModal,
+  onOpenHistory,
   onDeleteMachine,
 }: MachineFleetViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -89,6 +97,7 @@ export function MachineFleetView({
   const [division, setDivision] = useState<string>(DEFAULT_DIVISIONS[0]);
   const [category, setCategory] = useState('CNC Machining');
   const [location, setLocation] = useState('Lini A - Bay 02');
+  const [initialStatus, setInitialStatus] = useState<MachineStatus>('operational');
   const [newImageUrl, setNewImageUrl] = useState<string>(MACHINE_PHOTO_PRESETS[0].url);
   const [serviceIntervalDays, setServiceIntervalDays] = useState(30);
   const [nextServiceDate, setNextServiceDate] = useState(
@@ -166,6 +175,7 @@ export function MachineFleetView({
       division: division.trim() || 'Divisi Umum',
       category,
       location,
+      status: initialStatus,
       serviceIntervalDays,
       nextServiceDate,
       imageUrl: newImageUrl,
@@ -173,6 +183,7 @@ export function MachineFleetView({
     setCode('');
     setBarcode('');
     setName('');
+    setInitialStatus('operational');
     setNewImageUrl(MACHINE_PHOTO_PRESETS[0].url);
     setShowAddModal(false);
   };
@@ -187,7 +198,7 @@ export function MachineFleetView({
   };
 
   const renderMachineCard = (machine: Machine) => {
-    const st = STATUS_META[machine.status];
+    const st = MACHINE_STATUS_META[machine.status];
     const mDiv = machine.division?.trim() || 'Divisi Umum';
     return (
       <div
@@ -239,25 +250,49 @@ export function MachineFleetView({
               <span className="text-slate-500 dark:text-slate-400">
                 {mDiv} · {machine.category} · {machine.location}
               </span>
-              <span className={`font-semibold shrink-0 ${st.colorClass}`}>{st.label}</span>
+              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${st.badgeClass}`}>
+                {st.label}
+              </span>
             </div>
 
-            {canManage && (
-              <div className="mb-3 flex items-center gap-2 text-xs">
-                <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="text-slate-500 dark:text-slate-400 shrink-0">Divisi:</span>
-                <select
-                  value={mDiv}
-                  onChange={(e) => onUpdateDivision(machine.id, e.target.value)}
-                  aria-label={`Ubah divisi untuk ${machine.name}`}
-                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
-                >
-                  {Array.from(new Set([...availableDivisions, mDiv])).map((divOpt) => (
-                    <option key={divOpt} value={divOpt}>
-                      {divOpt}
-                    </option>
-                  ))}
-                </select>
+            {(canManage || canUpdateSensor) && (
+              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+                {canManage && (
+                  <div className="flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Divisi:</span>
+                    <select
+                      value={mDiv}
+                      onChange={(e) => onUpdateDivision(machine.id, e.target.value)}
+                      aria-label={`Ubah divisi untuk ${machine.name}`}
+                      className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                    >
+                      {Array.from(new Set([...availableDivisions, mDiv])).map((divOpt) => (
+                        <option key={divOpt} value={divOpt}>
+                          {divOpt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {canUpdateSensor && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Status:</span>
+                    <select
+                      value={machine.status}
+                      onChange={(e) => onUpdateStatus(machine.id, e.target.value as MachineStatus)}
+                      aria-label={`Ubah status untuk ${machine.name}`}
+                      className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                    >
+                      {(Object.keys(MACHINE_STATUS_META) as MachineStatus[]).map((statusKey) => (
+                        <option key={statusKey} value={statusKey}>
+                          {MACHINE_STATUS_META[statusKey].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             )}
 
@@ -328,6 +363,14 @@ export function MachineFleetView({
                 <AlertTriangle className="w-3.5 h-3.5" />
                 Lapor Kerusakan
               </button>
+              <button
+                type="button"
+                onClick={() => onOpenHistory(machine)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50 dark:bg-indigo-950/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
+              >
+                <History className="w-3.5 h-3.5" />
+                Histori
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
@@ -381,7 +424,8 @@ export function MachineFleetView({
                 await exportBatchBarcodesToPDF(
                   filteredMachines,
                   batchRefs.current,
-                  divisionFilter === 'all' ? 'Semua Divisi' : divisionFilter
+                  divisionFilter === 'all' ? 'Semua Divisi' : divisionFilter,
+                  histories
                 );
               } catch (err) {
                 console.warn('Gagal cetak batch PDF:', err);
@@ -453,7 +497,7 @@ export function MachineFleetView({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                {st === 'all' ? 'Semua' : STATUS_META[st].label}
+                {st === 'all' ? 'Semua' : MACHINE_STATUS_META[st].label}
               </button>
             ))}
           </div>
@@ -529,67 +573,128 @@ export function MachineFleetView({
         </div>
       )}
 
-      {/* QR / Barcode Modal */}
-      {qrMachine && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-center">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                Label Barcode Mesin
-              </h3>
-              <button
-                type="button"
-                onClick={() => setQrMachine(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {/* QR / Barcode Modal with Embedded History Preview */}
+      {qrMachine && (() => {
+        const machineHistories = histories.filter((h) => h.machineId === qrMachine.id);
+        const latestHistoryText = machineHistories[0]
+          ? `${machineHistories.length} Histori · Terakhir ${machineHistories[0].eventDate}`
+          : `Servis terakhir ${qrMachine.lastServiceDate}`;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+            <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-center my-auto">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Label Barcode & Histori Mesin
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setQrMachine(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="inline-block p-4 bg-white rounded-xl border border-slate-200 mb-3">
+                <MachineQrBarcode
+                  ref={qrContainerRef}
+                  value={buildMachineQrPayload(qrMachine)}
+                  size={196}
+                  logoSize={40}
+                  alt={`Barcode ${qrMachine.name}`}
+                />
+              </div>
+              <p className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                {qrMachine.barcode}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {qrMachine.code} · {qrMachine.name} · {qrMachine.division || 'Divisi Umum'}
+              </p>
+              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1.5 font-medium">
+                Pindai QR dengan kamera HP atau eScanner untuk membuka langsung histori unit ini
+              </p>
+
+              {/* Compact History Preview Embedded in Barcode Dialog */}
+              <div className="mt-4 text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    Ringkasan Histori Mesin ({machineHistories.length})
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    Servis: {qrMachine.lastServiceDate}
+                  </span>
+                </div>
+                {machineHistories.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Belum ada catatan histori perawatan untuk unit ini.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    {machineHistories.slice(0, 3).map((h) => (
+                      <div
+                        key={h.id}
+                        className="p-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-slate-900 dark:text-white truncate">
+                            {h.title}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                            {h.eventDate}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {HISTORY_TYPE_META[h.category]?.label || h.category} · {h.technicianName} ·{' '}
+                          {h.downtimeMinutes} mnt
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = qrMachine;
+                    setQrMachine(null);
+                    onOpenHistory(target);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition-colors"
+                >
+                  <History className="w-4 h-4" />
+                  Buka Histori Lengkap
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingQr}
+                  onClick={async () => {
+                    setDownloadingQr(true);
+                    try {
+                      await downloadMachineBarcodePng({
+                        containerEl: qrContainerRef.current,
+                        barcode: qrMachine.barcode,
+                        code: qrMachine.code,
+                        name: qrMachine.name,
+                        division: qrMachine.division,
+                        historySummary: latestHistoryText,
+                      });
+                    } catch (err) {
+                      console.warn('Gagal unduh barcode PNG:', err);
+                    } finally {
+                      setDownloadingQr(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  {downloadingQr ? 'Menyiapkan...' : 'Download PNG'}
+                </button>
+              </div>
             </div>
-            <div className="inline-block p-4 bg-white rounded-xl border border-slate-200 mb-4">
-              <MachineQrBarcode
-                ref={qrContainerRef}
-                value={qrMachine.barcode}
-                size={200}
-                logoSize={50}
-                alt={`Barcode ${qrMachine.name}`}
-              />
-            </div>
-            <p className="font-mono text-sm font-bold text-slate-900 dark:text-white">
-              {qrMachine.barcode}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {qrMachine.code} · {qrMachine.name} · {qrMachine.division || 'Divisi Umum'}
-            </p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-3 mb-5">
-              Pindai kode ini menggunakan menu eScanner untuk membuka status IoT atau melapor kerusakan secara instan.
-            </p>
-            <button
-              type="button"
-              disabled={downloadingQr}
-              onClick={async () => {
-                setDownloadingQr(true);
-                try {
-                  await downloadMachineBarcodePng({
-                    containerEl: qrContainerRef.current,
-                    barcode: qrMachine.barcode,
-                    code: qrMachine.code,
-                    name: qrMachine.name,
-                    division: qrMachine.division,
-                  });
-                } catch (err) {
-                  console.warn('Gagal unduh barcode PNG:', err);
-                } finally {
-                  setDownloadingQr(false);
-                }
-              }}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              {downloadingQr ? 'Menyiapkan Gambar Barcode...' : 'Download Barcode (PNG)'}
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Add Machine Modal */}
       {showAddModal && (
@@ -657,25 +762,44 @@ export function MachineFleetView({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Divisi Pengelompokan
-                </label>
-                <input
-                  required
-                  minLength={2}
-                  maxLength={80}
-                  list="division-suggestions"
-                  value={division}
-                  onChange={(e) => setDivision(e.target.value)}
-                  placeholder="Pilih atau ketik nama divisi..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
-                />
-                <datalist id="division-suggestions">
-                  {availableDivisions.map((d) => (
-                    <option key={d} value={d} />
-                  ))}
-                </datalist>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Divisi Pengelompokan
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    list="division-suggestions"
+                    value={division}
+                    onChange={(e) => setDivision(e.target.value)}
+                    placeholder="Pilih atau ketik nama divisi..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                  <datalist id="division-suggestions">
+                    {availableDivisions.map((d) => (
+                      <option key={d} value={d} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Status Awal Mesin
+                  </label>
+                  <select
+                    value={initialStatus}
+                    onChange={(e) => setInitialStatus(e.target.value as MachineStatus)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  >
+                    {(Object.keys(MACHINE_STATUS_META) as MachineStatus[]).map((statusKey) => (
+                      <option key={statusKey} value={statusKey}>
+                        {MACHINE_STATUS_META[statusKey].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -832,9 +956,9 @@ export function MachineFleetView({
               ref={(el) => {
                 batchRefs.current[m.id] = el;
               }}
-              value={m.barcode}
+              value={buildMachineQrPayload(m)}
               size={120}
-              logoSize={30}
+              logoSize={26}
               alt={`QR ${m.code}`}
             />
           </div>

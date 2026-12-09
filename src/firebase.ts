@@ -135,12 +135,16 @@ export async function testConnection(): Promise<boolean> {
 }
 
 export async function uploadPhotoToStorage(
-  folder: 'machine-photos' | 'damage-photos',
+  folder: 'machine-photos' | 'damage-photos' | 'history-photos',
   machineId: string,
   uid: string,
   compressedDataUrl: string
 ): Promise<string> {
-  if (!storage || !compressedDataUrl.startsWith('data:image/')) {
+  if (
+    !storage ||
+    !compressedDataUrl.startsWith('data:image/') ||
+    (typeof navigator !== 'undefined' && !navigator.onLine)
+  ) {
     return compressedDataUrl;
   }
   try {
