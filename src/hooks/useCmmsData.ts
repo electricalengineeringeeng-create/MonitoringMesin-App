@@ -444,7 +444,15 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Login Google dibatalkan atau gagal.');
+      const msg = err instanceof Error ? err.message : 'Login Google dibatalkan atau gagal.';
+      if (msg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthError(
+          `Domain "${host}" belum diizinkan di Firebase Console. Buka Firebase Console (monitoringmesin-app) -> Authentication -> Settings -> Authorized domains -> Add domain, lalu masukkan: ${host}`
+        );
+      } else {
+        setAuthError(msg);
+      }
     }
   }, []);
 
