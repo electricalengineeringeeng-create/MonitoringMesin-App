@@ -1,24 +1,40 @@
 import { useEffect, useState } from 'react';
-import { Download, Smartphone, WifiOff, X } from 'lucide-react';
+import { Check, Copy, Download, Monitor, Smartphone, WifiOff, X } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+type PlatformTab = 'android' | 'ios' | 'pc';
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
+  const [isInIframe, setIsInIframe] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
+    const checkStandalone = () =>
       window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: window-controls-overlay)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
+
+    setIsInstalled(checkStandalone());
 
     const userAgent = window.navigator.userAgent.toLowerCase();
     setIsIOS(/iphone|ipad|ipod/.test(userAgent));
+    setIsAndroid(/android/.test(userAgent));
+
+    try {
+      setIsInIframe(window.self !== window.top);
+    } catch {
+      setIsInIframe(true);
+    }
+
+    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    const handleDisplayChange = () => setIsInstalled(checkStandalone());
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -32,10 +48,12 @@ export function usePWAInstall() {
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
+    mediaQuery.addEventListener?.('change', handleDisplayChange);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      mediaQuery.removeEventListener?.('change', handleDisplayChange);
     };
   }, []);
 
@@ -59,79 +77,217 @@ export function usePWAInstall() {
     isInstallable: !!deferredPrompt,
     isInstalled,
     isIOS,
+    isAndroid,
+    isInIframe,
     install,
   };
 }
 
-export function PWAInstallButton() {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+interface PWAInstallButtonProps {
+  variant?: 'header' | 'cta' | 'sidebar';
+}
+
+export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) {
+  const { isInstallable, isInstalled, isIOS, isAndroid, isInIframe, install } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
+  const [activeTab, setActiveTab] = useState<PlatformTab>('android');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  useEffect(() => {
+    if (isIOS) setActiveTab('ios');
+    else if (isAndroid) setActiveTab('android');
+    else setActiveTab('pc');
+  }, [isIOS, isAndroid]);
 
   if (isInstalled) {
     return null;
   }
 
-  if (isInstallable) {
-    return (
-      <button
-        type="button"
-        onClick={install}
-        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors whitespace-nowrap shrink-0"
-      >
-        <Download className="w-3.5 h-3.5" />
-        <span className="hidden sm:inline">Instal Aplikasi</span>
-        <span className="sm:hidden">Instal</span>
+  const handleClick = async () => {
+    if (isInstallable) {
+      const accepted = await install();
+      if (accepted) return;
+    }
+    setShowGuide(true);
+  };
+
+  const handleCopyUrl = async () => {
+    try {
+      const currentUrl = window.location.origin;
+      await navigator.clipboard.writeText(currentUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Ignore clipboard failure in restricted contexts
+    }
+  };
+
+  const buttonClassName =
+    variant === 'cta'
+      ? 'w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-medium text-sm transition-colors whitespace-nowrap shrink-0'
+      : variant === 'sidebar'
+        ? 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-xs font-semibold text-indigo-700 dark:text-indigo-300 transition-colors'
+        : 'min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors whitespace-nowrap shrink-0';
+
+  const labelText = isInstallable
+    ? variant === 'cta'
+      ? 'Instal Aplikasi (HP / PC)'
+      : 'Instal App'
+    : variant === 'cta'
+      ? 'Instal di HP / PC'
+      : 'Instal App';
+
+  return (
+    <>
+      <button type="button" onClick={handleClick} className={buttonClassName}>
+        <Download className="w-4 h-4 shrink-0" />
+        <span className={variant === 'header' ? 'hidden sm:inline' : ''}>{labelText}</span>
+        {variant === 'header' && <span className="sm:hidden">Instal</span>}
       </button>
-    );
-  }
 
-  if (isIOS) {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
-        >
-          <Smartphone className="w-3.5 h-3.5" />
-          <span>Instal iOS</span>
-        </button>
-
-        {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-            <div className="w-full max-w-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
-              <div className="flex items-center justify-between mb-3">
+      {showGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 my-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
                 <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Instal di iPhone / iPad
+                  Instal MonitoringMesin di HP & PC
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowIOSGuide(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Jalankan seperti aplikasi native dengan ikon di layar utama & mode offline
+                </p>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                1. Ketuk tombol <strong>Bagikan (Share)</strong> pada bilah Safari.
-                <br />
-                2. Gulir ke bawah lalu pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.
-              </p>
               <button
                 type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                onClick={() => setShowGuide(false)}
+                aria-label="Tutup panduan instalasi"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isInIframe && (
+              <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-200 space-y-2">
+                <p>
+                  Anda sedang membuka pratinjau di dalam frame. Untuk memunculkan tombol instalasi langsung, buka alamat aplikasi langsung di tab browser utama (HP / PC).
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium"
+                >
+                  {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedUrl ? 'Link Tersalin!' : 'Salin Link Aplikasi'}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setActiveTab('android')}
+                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeTab === 'android'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Android</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('ios')}
+                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeTab === 'ios'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>iPhone</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pc')}
+                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeTab === 'pc'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                <span>PC / Mac</span>
+              </button>
+            </div>
+
+            {activeTab === 'android' && (
+              <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal list-inside">
+                <li>
+                  Buka aplikasi ini menggunakan <strong>Google Chrome</strong> atau <strong>Edge</strong> di HP Android.
+                </li>
+                <li>
+                  Ketuk menu titik tiga (<strong>⋮</strong>) di pojok kanan atas browser.
+                </li>
+                <li>
+                  Pilih <strong>Instal aplikasi (Install app)</strong> atau <strong>Tambahkan ke layar utama</strong>, lalu ketuk <strong>Instal</strong>.
+                </li>
+              </ol>
+            )}
+
+            {activeTab === 'ios' && (
+              <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal list-inside">
+                <li>
+                  Buka alamat aplikasi ini di browser <strong>Safari</strong> pada iPhone / iPad.
+                </li>
+                <li>
+                  Ketuk ikon <strong>Bagikan (Share / kotak panah ke atas)</strong> pada bilah Safari.
+                </li>
+                <li>
+                  Gulir ke bawah, pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>, lalu ketuk <strong>Tambah</strong>.
+                </li>
+              </ol>
+            )}
+
+            {activeTab === 'pc' && (
+              <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal list-inside">
+                <li>
+                  Buka aplikasi menggunakan <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong> di Windows/Mac/Linux.
+                </li>
+                <li>
+                  Klik ikon <strong>Instal (monitor dengan panah)</strong> di sisi kanan *address bar*, atau buka menu <strong>⋮ → Cast, save, and share → Install MonitoringMesin</strong>.
+                </li>
+                <li>
+                  Aplikasi akan terpasang di Start Menu / Desktop / Dock dan dapat dibuka tanpa bilah browser.
+                </li>
+              </ol>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {isInstallable && (
+                <button
+                  type="button"
+                  onClick={install}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Instal Sekarang</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                className="min-h-[38px] px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200"
               >
                 Tutup
               </button>
             </div>
           </div>
-        )}
-      </>
-    );
-  }
-
-  return null;
+        </div>
+      )}
+    </>
+  );
 }
 
 export function OfflineIndicator() {

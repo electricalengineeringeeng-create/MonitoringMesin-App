@@ -202,7 +202,7 @@ function CmmsAppShell() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
           <div className="text-xs">
             <p className="font-semibold text-slate-900 dark:text-white truncate">
               {cmms.userProfile.displayName}
@@ -211,6 +211,7 @@ function CmmsAppShell() {
               {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
             </p>
           </div>
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={cmms.logout}
@@ -517,13 +518,16 @@ function CmmsAppShell() {
                 );
               })}
             </nav>
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-              <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                {cmms.userProfile.displayName}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
-              </p>
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  {cmms.userProfile.displayName}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
+                </p>
+              </div>
+              <PWAInstallButton variant="sidebar" />
               <button
                 type="button"
                 onClick={cmms.logout}

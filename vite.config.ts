@@ -23,6 +23,9 @@ export default defineConfig(() => {
           theme_color: '#4f46e5',
           background_color: '#0f172a',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone'],
+          orientation: 'any',
+          categories: ['business', 'productivity', 'utilities'],
           start_url: '/',
           scope: '/',
           icons: [
@@ -49,6 +52,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          navigateFallbackDenylist: [/^\/__\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

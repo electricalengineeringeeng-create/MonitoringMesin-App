@@ -1,4 +1,5 @@
 import { ShieldCheck, Sun, Moon, LogIn, Lock, Activity, QrCode } from 'lucide-react';
+import { PWAInstallButton } from './PWAControls';
 
 interface AuthGateProps {
   onLogin: () => void;
@@ -21,6 +22,7 @@ export function AuthGate({ onLogin, authError, darkMode, onToggleDarkMode }: Aut
           <span className="whitespace-nowrap shrink-0">Analitik Harian</span>
         </nav>
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={onToggleDarkMode}
@@ -59,7 +61,7 @@ export function AuthGate({ onLogin, authError, darkMode, onToggleDarkMode }: Aut
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-4 mb-8 sm:mb-10">
+          <div className="flex flex-wrap items-center gap-3 mb-8 sm:mb-10">
             <button
               type="button"
               onClick={onLogin}
@@ -68,6 +70,7 @@ export function AuthGate({ onLogin, authError, darkMode, onToggleDarkMode }: Aut
               <LogIn className="w-4 h-4" />
               Masuk dengan Akun Google
             </button>
+            <PWAInstallButton variant="cta" />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-slate-200 dark:border-slate-800">
