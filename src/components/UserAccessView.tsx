@@ -1,0 +1,675 @@
+import { useMemo, useState } from 'react';
+import { BellRing, Check, History, Search, Shield, UserCheck, Users, X } from 'lucide-react';
+import {
+  DEFAULT_DEPARTMENTS,
+  ROLE_LABELS,
+  type AuditLog,
+  type UserProfile,
+  type UserRole,
+} from '../types/cmms';
+
+interface UserAccessViewProps {
+  currentUser: UserProfile;
+  teamUsers: UserProfile[];
+  auditLogs: AuditLog[];
+  pushPermission: NotificationPermission | 'unsupported';
+  onRequestPush: () => Promise<void>;
+  onUpdateUserAccess: (
+    uid: string,
+    updates: { role?: UserRole; department?: string; isActive?: boolean }
+  ) => Promise<void>;
+}
+
+const ORDERED_ROLES: UserRole[] = [
+  'admin',
+  'manager',
+  'supervisor',
+  'technician',
+  'staff',
+  'operator',
+];
+
+const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
+  admin: 'Kontrol penuh sistem, hapus data permanen, manajemen seluruh role & aturan keamanan.',
+  manager:
+    'Kontrol penuh operasional & tim: atur role Supervisor/Teknisi/Staff/Operator, divisi, aset mesin & ekspor.',
+  supervisor:
+    'Awasi divisi & lantai produksi: buat/buka ulang jadwal servis, verifikasi kerusakan, sync IoT & stok part.',
+  technician:
+    'Sync sensor IoT & eScanner, tangani perbaikan kerusakan, selesaikan servis & mutasi suku cadang.',
+  staff:
+    'Administrasi gudang & suku cadang (mutasi stok), pantau analitik/jadwal servis & kirim laporan kerusakan.',
+  operator:
+    'Pantau sensor real-time, pindai barcode eScanner, dan kirim laporan kerusakan + foto terenkripsi.',
+};
+
+const ROLE_CAPABILITIES: Array<{
+  label: string;
+  roles: Record<UserRole, boolean>;
+}> = [
+  {
+    label: 'Kontrol Role, Divisi & Status Akun Tim',
+    roles: { admin: true, manager: true, supervisor: false, technician: false, staff: false, operator: false },
+  },
+  {
+    label: 'Tambah Mesin, Atur Divisi & SKU Suku Cadang',
+    roles: { admin: true, manager: true, supervisor: false, technician: false, staff: false, operator: false },
+  },
+  {
+    label: 'Kelola Jadwal Servis, Audit Log & Verifikasi Kerusakan',
+    roles: { admin: true, manager: true, supervisor: true, technician: false, staff: false, operator: false },
+  },
+  {
+    label: 'Update Sensor IoT, eScanner & Perbaikan Kerusakan',
+    roles: { admin: true, manager: true, supervisor: true, technician: true, staff: false, operator: false },
+  },
+  {
+    label: 'Mutasi Stok Suku Cadang (Masuk/Keluar)',
+    roles: { admin: true, manager: true, supervisor: true, technician: true, staff: true, operator: false },
+  },
+  {
+    label: 'Pantau Mesin, Pindai Barcode & Lapor Kerusakan',
+    roles: { admin: true, manager: true, supervisor: true, technician: true, staff: true, operator: true },
+  },
+];
+
+function formatAuditTime(ts: unknown): string {
+  if (!ts) return '-';
+  try {
+    const d =
+      typeof ts === 'object' && 'toDate' in ts && typeof (ts as { toDate: () => Date }).toDate === 'function'
+        ? (ts as { toDate: () => Date }).toDate()
+        : typeof ts === 'object' && 'seconds' in ts
+          ? new Date((ts as { seconds: number }).seconds * 1000)
+          : new Date(String(ts));
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString('id-ID');
+  } catch {
+    return '-';
+  }
+}
+
+export function UserAccessView({
+  currentUser,
+  teamUsers,
+  auditLogs,
+  pushPermission,
+  onRequestPush,
+  onUpdateUserAccess,
+}: UserAccessViewProps) {
+  const canManageTeam = currentUser.role === 'admin' || currentUser.role === 'manager';
+  const canViewAudit =
+    currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.role === 'supervisor';
+
+  const [subTab, setSubTab] = useState<'rbac' | 'audit'>('rbac');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+
+  const roleCounts = useMemo(() => {
+    const counts: Record<UserRole, number> = {
+      admin: 0,
+      manager: 0,
+      supervisor: 0,
+      technician: 0,
+      staff: 0,
+      operator: 0,
+    };
+    teamUsers.forEach((u) => {
+      if (counts[u.role] !== undefined) counts[u.role] += 1;
+    });
+    return counts;
+  }, [teamUsers]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return teamUsers.filter((m) => {
+      const matchSearch =
+        !q ||
+        m.displayName.toLowerCase().includes(q) ||
+        m.department.toLowerCase().includes(q) ||
+        m.uid.toLowerCase().includes(q);
+      const matchRole = roleFilter === 'all' || m.role === roleFilter;
+      const matchStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'active' ? m.isActive : !m.isActive);
+      return matchSearch && matchRole && matchStatus;
+    });
+  }, [teamUsers, searchTerm, roleFilter, statusFilter]);
+
+  const handleUpdate = async (
+    uid: string,
+    updates: { role?: UserRole; department?: string; isActive?: boolean }
+  ) => {
+    setBusyUid(uid);
+    try {
+      await onUpdateUserAccess(uid, updates);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Manajemen Pengguna, RBAC & Audit Log
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Kontrol peran Manager, Supervisor, Teknisi, Staff & Operator serta jejak audit aktivitas
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canViewAudit && (
+            <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setSubTab('rbac')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  subTab === 'rbac'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                Tim & Role
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('audit')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  subTab === 'audit'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                Audit Log ({auditLogs.length})
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onRequestPush}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors"
+          >
+            <BellRing className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            {pushPermission === 'granted'
+              ? 'Push Darurat Aktif'
+              : pushPermission === 'denied'
+                ? 'Izin Push Diblokir'
+                : 'Aktifkan Push Darurat'}
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'audit' && canViewAudit ? (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Jejak Audit Aktivitas Sistem (Immutable)
+              </h2>
+            </div>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Menampilkan {auditLogs.length} aktivitas terbaru
+            </span>
+          </div>
+          {/* Mobile Cards for Audit Logs */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {auditLogs.map((log) => (
+              <div key={log.id} className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                    {log.action}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {formatAuditTime(log.createdAt)}
+                  </span>
+                </div>
+                <p className="text-slate-700 dark:text-slate-200">{log.summary}</p>
+                <p className="text-slate-500 dark:text-slate-400">
+                  {log.actorName} ({ROLE_LABELS[log.actorRole] || log.actorRole}) ·{' '}
+                  <span className="font-mono">{log.targetCollection}/{log.targetId}</span>
+                </p>
+              </div>
+            ))}
+            {auditLogs.length === 0 && (
+              <p className="p-8 text-center text-slate-500 dark:text-slate-400">
+                Belum ada catatan aktivitas audit yang tercatat.
+              </p>
+            )}
+          </div>
+
+          {/* Desktop Table for Audit Logs */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <th className="py-3 px-4">Waktu</th>
+                  <th className="py-3 px-4">Pelaksana & Role</th>
+                  <th className="py-3 px-4">Aksi</th>
+                  <th className="py-3 px-4">Target</th>
+                  <th className="py-3 px-4">Ringkasan Perubahan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {auditLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      {formatAuditTime(log.createdAt)}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-medium text-slate-900 dark:text-white">
+                        {log.actorName}
+                      </span>
+                      <span className="text-slate-400 mx-1">·</span>
+                      <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                        {ROLE_LABELS[log.actorRole] || log.actorRole}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-700 dark:text-slate-200">
+                      {log.action}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400">
+                      {log.targetCollection}/{log.targetId}
+                    </td>
+                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
+                      {log.summary}
+                    </td>
+                  </tr>
+                ))}
+                {auditLogs.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                      Belum ada catatan aktivitas audit yang tercatat.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Role Hierarchy Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {ORDERED_ROLES.map((r) => {
+              const isMe = currentUser.role === r;
+              return (
+                <div
+                  key={r}
+                  className={`p-4 rounded-xl border bg-white dark:bg-slate-900 ${
+                    isMe
+                      ? 'border-indigo-500 dark:border-indigo-500'
+                      : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2 gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                        {ROLE_LABELS[r]}
+                      </span>
+                      {canManageTeam && (
+                        <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          ({roleCounts[r]})
+                        </span>
+                      )}
+                    </div>
+                    {isMe && (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                        <Check className="w-3.5 h-3.5" />
+                        Peran Anda
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    {ROLE_DESCRIPTIONS[r]}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Team Access Control Table */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {canManageTeam
+                      ? `Panel Kontrol Manager — Anggota Tim (${filteredUsers.length}/${teamUsers.length})`
+                      : 'Profil Akses Anda'}
+                  </h2>
+                </div>
+                {canManageTeam && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Akun baru otomatis terdaftar sebagai Operator setelah login Google dan langsung dapat dipromosikan ke Supervisor, Teknisi, Staff, atau Manager di sini.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+                <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Tervalidasi Firestore Security Rules</span>
+              </div>
+            </div>
+
+            {canManageTeam && (
+              <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Cari nama pengguna, departemen, atau UID..."
+                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value as 'all' | UserRole)}
+                  className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  <option value="all">Semua Level Akses</option>
+                  {ORDERED_ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+                  className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  <option value="all">Semua Status</option>
+                  <option value="active">Aktif</option>
+                  <option value="inactive">Nonaktif</option>
+                </select>
+              </div>
+            )}
+
+            {/* Mobile Cards for Team Users */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredUsers.map((member) => {
+                const isSelf = member.uid === currentUser.uid;
+                const managerBlocked = currentUser.role === 'manager' && member.role === 'admin';
+                const canEditThisRow = canManageTeam && !isSelf && !managerBlocked;
+                const isBusy = busyUid === member.uid;
+
+                const departmentOptions = DEFAULT_DEPARTMENTS.includes(
+                  member.department as (typeof DEFAULT_DEPARTMENTS)[number]
+                )
+                  ? DEFAULT_DEPARTMENTS
+                  : [member.department, ...DEFAULT_DEPARTMENTS];
+
+                return (
+                  <div key={member.uid} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium text-sm text-slate-900 dark:text-white truncate">
+                          {member.displayName} {isSelf ? '(Anda)' : ''}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-400 truncate max-w-[220px]">
+                          {member.uid}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold shrink-0 ${
+                          member.isActive
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-red-600 dark:text-red-400'
+                        }`}
+                      >
+                        {isBusy ? 'Menyimpan...' : member.isActive ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+
+                    {canEditThisRow ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          aria-label={`Divisi untuk ${member.displayName}`}
+                          disabled={isBusy}
+                          value={member.department}
+                          onChange={(e) =>
+                            handleUpdate(member.uid, { department: e.target.value })
+                          }
+                          className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                        >
+                          {departmentOptions.map((dept) => (
+                            <option key={dept} value={dept}>
+                              {dept}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label={`Role untuk ${member.displayName}`}
+                          disabled={isBusy}
+                          value={member.role}
+                          onChange={(e) =>
+                            handleUpdate(member.uid, { role: e.target.value as UserRole })
+                          }
+                          className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                        >
+                          <option value="operator">Operator</option>
+                          <option value="staff">Staff</option>
+                          <option value="technician">Teknisi</option>
+                          <option value="supervisor">Supervisor</option>
+                          <option value="manager">Manager</option>
+                          {currentUser.role === 'admin' && <option value="admin">Admin</option>}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleUpdate(member.uid, { isActive: !member.isActive })
+                          }
+                          className="col-span-2 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          {member.isActive ? 'Nonaktifkan Akun' : 'Aktifkan Kembali Akun'}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {member.department} ·{' '}
+                        <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                          {ROLE_LABELS[member.role]}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredUsers.length === 0 && (
+                <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Tidak ada akun yang cocok dengan filter pencarian.
+                </p>
+              )}
+            </div>
+
+            {/* Desktop Table for Team Users */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <th className="py-3.5 px-4">Nama Pengguna</th>
+                    <th className="py-3.5 px-4">Divisi / Departemen</th>
+                    <th className="py-3.5 px-4">Level Akses (Role)</th>
+                    <th className="py-3.5 px-4">Status Akun</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                  {filteredUsers.map((member) => {
+                    const isSelf = member.uid === currentUser.uid;
+                    const managerBlocked = currentUser.role === 'manager' && member.role === 'admin';
+                    const canEditThisRow = canManageTeam && !isSelf && !managerBlocked;
+                    const isBusy = busyUid === member.uid;
+
+                    const departmentOptions = DEFAULT_DEPARTMENTS.includes(
+                      member.department as (typeof DEFAULT_DEPARTMENTS)[number]
+                    )
+                      ? DEFAULT_DEPARTMENTS
+                      : [member.department, ...DEFAULT_DEPARTMENTS];
+
+                    return (
+                      <tr key={member.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2">
+                            <p className="font-medium text-slate-900 dark:text-white">
+                              {member.displayName} {isSelf ? '(Anda)' : ''}
+                            </p>
+                            {isBusy && (
+                              <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                                Menyimpan...
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-mono text-xs text-slate-400 truncate max-w-[200px]">
+                            {member.uid}
+                          </p>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
+                          {canEditThisRow ? (
+                            <select
+                              aria-label={`Divisi untuk ${member.displayName}`}
+                              disabled={isBusy}
+                              value={member.department}
+                              onChange={(e) =>
+                                handleUpdate(member.uid, { department: e.target.value })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                            >
+                              {departmentOptions.map((dept) => (
+                                <option key={dept} value={dept}>
+                                  {dept}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span>{member.department}</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          {canEditThisRow ? (
+                            <select
+                              aria-label={`Role untuk ${member.displayName}`}
+                              disabled={isBusy}
+                              value={member.role}
+                              onChange={(e) =>
+                                handleUpdate(member.uid, { role: e.target.value as UserRole })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                            >
+                              <option value="operator">Operator</option>
+                              <option value="staff">Staff</option>
+                              <option value="technician">Teknisi (Technician)</option>
+                              <option value="supervisor">Supervisor</option>
+                              <option value="manager">Manager</option>
+                              {currentUser.role === 'admin' && <option value="admin">Admin</option>}
+                            </select>
+                          ) : (
+                            <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                              {ROLE_LABELS[member.role]}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          {canEditThisRow ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleUpdate(member.uid, { isActive: !member.isActive })
+                              }
+                              className={`inline-flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+                                member.isActive
+                                  ? 'text-emerald-600 dark:text-emerald-400 hover:text-emerald-700'
+                                  : 'text-red-600 dark:text-red-400 hover:text-red-700'
+                              }`}
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              {member.isActive ? 'Aktif (Klik Nonaktifkan)' : 'Nonaktif (Klik Aktifkan)'}
+                            </button>
+                          ) : (
+                            <span
+                              className={`text-xs font-semibold ${
+                                member.isActive
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-red-600 dark:text-red-400'
+                              }`}
+                            >
+                              {member.isActive ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredUsers.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                        Tidak ada akun yang cocok dengan filter pencarian.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Granular RBAC Matrix */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Matriks Kewenangan per Role
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium">
+                    <th className="py-3 px-4">Hak Akses Fitur</th>
+                    {ORDERED_ROLES.map((r) => (
+                      <th key={r} className="py-3 px-3 text-center">
+                        {ROLE_LABELS[r]}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {ROLE_CAPABILITIES.map((cap) => (
+                    <tr key={cap.label} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-4 font-medium text-slate-700 dark:text-slate-200">
+                        {cap.label}
+                      </td>
+                      {ORDERED_ROLES.map((r) => (
+                        <td key={r} className="py-2.5 px-3 text-center">
+                          {cap.roles[r] ? (
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 inline" />
+                          ) : (
+                            <X className="w-4 h-4 text-slate-300 dark:text-slate-700 inline" />
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

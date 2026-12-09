@@ -1,0 +1,6 @@
+{
+  "name": "VoltPulse CMMS",
+  "description": "Real-time IoT machine maintenance monitoring, barcode eScanner, spare parts inventory, and daily analytics dashboard.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

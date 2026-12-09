@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public RBAC profile and role assignment without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "manager", "supervisor", "technician", "staff", "operator"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "department", "isActive", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII storage for user email and phone.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Machine": {
+      "title": "Machine",
+      "description": "Industrial machine asset with barcode and live IoT telemetry snapshot.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "barcode": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "division": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["operational", "warning", "critical", "maintenance"] },
+        "healthScore": { "type": "number" },
+        "temperature": { "type": "number" },
+        "vibration": { "type": "number" },
+        "pressure": { "type": "number" },
+        "rpm": { "type": "number" },
+        "powerKw": { "type": "number" },
+        "lastServiceDate": { "type": "string", "maxLength": 20 },
+        "nextServiceDate": { "type": "string", "maxLength": 20 },
+        "serviceIntervalDays": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "barcode", "name", "category", "location", "status", "healthScore", "temperature", "vibration", "pressure", "rpm", "powerKw", "lastServiceDate", "nextServiceDate", "serviceIntervalDays", "ownerId", "createdAt", "updatedAt"]
+    },
+    "TelemetryLog": {
+      "title": "TelemetryLog",
+      "description": "Historical IoT telemetry reading for visual performance charts and daily analytics.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "temperature": { "type": "number" },
+        "vibration": { "type": "number" },
+        "pressure": { "type": "number" },
+        "rpm": { "type": "number" },
+        "powerKw": { "type": "number" },
+        "healthScore": { "type": "number" },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "recordedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineName", "temperature", "vibration", "pressure", "rpm", "powerKw", "healthScore", "dateKey", "recordedBy", "recordedAt"]
+    },
+    "DamageReport": {
+      "title": "DamageReport",
+      "description": "Real-time damage report with compressed photo and E2E encrypted technical notes.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "machineCode": { "type": "string", "maxLength": 32 },
+        "reporterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "maxLength": 100 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "encryptedPayload": { "type": "string", "minLength": 4, "maxLength": 8000 },
+        "isEncrypted": { "type": "boolean" },
+        "photoDataUrl": { "type": "string", "maxLength": 280000 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"] },
+        "assignedTo": { "type": "string", "maxLength": 120 },
+        "resolutionNote": { "type": "string", "maxLength": 2000 },
+        "partsUsedSummary": { "type": "string", "maxLength": 300 },
+        "repairMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineName", "machineCode", "reporterId", "reporterName", "severity", "title", "encryptedPayload", "isEncrypted", "status", "createdAt", "updatedAt"]
+    },
+    "ServiceSchedule": {
+      "title": "ServiceSchedule",
+      "description": "Periodic maintenance schedule and automated reminder record.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "machineCode": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "maintenanceType": { "type": "string", "enum": ["preventive", "calibration", "inspection", "overhaul"] },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "status": { "type": "string", "enum": ["scheduled", "overdue", "completed"] },
+        "assignedTo": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineName", "machineCode", "title", "maintenanceType", "dueDate", "priority", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SparePart": {
+      "title": "SparePart",
+      "description": "Spare parts inventory item with reorder thresholds.",
+      "type": "object",
+      "properties": {
+        "partNumber": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "stock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "unitPrice": { "type": "number" },
+        "location": { "type": "string", "maxLength": 80 },
+        "compatibleMachines": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partNumber", "name", "category", "stock", "minStock", "unit", "unitPrice", "location", "compatibleMachines", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "EmergencyAlert": {
+      "title": "EmergencyAlert",
+      "description": "Real-time emergency and warning push notification record.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "severity": { "type": "string", "enum": ["warning", "emergency"] },
+        "message": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "acknowledged": { "type": "boolean" },
+        "acknowledgedBy": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineName", "severity", "message", "acknowledged", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable chronological audit trail for RBAC, inventory, and maintenance changes.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "actorRole": { "type": "string", "enum": ["admin", "manager", "supervisor", "technician", "staff", "operator"] },
+        "action": { "type": "string", "maxLength": 64 },
+        "targetCollection": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User RBAC profile without PII."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII subcollection for user email and phone."
+    },
+    "/machines/{machineId}": {
+      "schema": { "$ref": "#/entities/Machine" },
+      "description": "Industrial machine inventory and live sensor snapshot."
+    },
+    "/telemetryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TelemetryLog" },
+      "description": "Time-series IoT telemetry readings for charts and daily analytics."
+    },
+    "/damageReports/{reportId}": {
+      "schema": { "$ref": "#/entities/DamageReport" },
+      "description": "Real-time damage reports with photo and E2E encrypted description."
+    },
+    "/serviceSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ServiceSchedule" },
+      "description": "Preventive and periodic maintenance schedules."
+    },
+    "/spareParts/{partId}": {
+      "schema": { "$ref": "#/entities/SparePart" },
+      "description": "Spare parts inventory and reorder tracking."
+    },
+    "/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/EmergencyAlert" },
+      "description": "Emergency push notification log."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log for operational and RBAC accountability."
+    }
+  }
+}

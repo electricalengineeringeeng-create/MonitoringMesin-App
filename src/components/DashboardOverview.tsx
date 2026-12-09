@@ -1,0 +1,840 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  Activity,
+  AlertOctagon,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Database,
+  Download,
+  FileSpreadsheet,
+  Radio,
+  RefreshCw,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
+import type {
+  DamageReport,
+  EmergencyAlert,
+  Machine,
+  ServiceSchedule,
+  SparePart,
+  TelemetryLog,
+  UserRole,
+} from '../types/cmms';
+import {
+  computeMttrMtbfMetrics,
+  exportAnalyticsAndDamageToPDF,
+  exportFullReportToExcel,
+} from '../utils/exportReports';
+
+interface DashboardOverviewProps {
+  role: UserRole;
+  machines: Machine[];
+  telemetryLogs: TelemetryLog[];
+  reports: DamageReport[];
+  decryptedNotes: Record<string, string>;
+  schedules: ServiceSchedule[];
+  spareParts: SparePart[];
+  alerts: EmergencyAlert[];
+  hasMoreTelemetry?: boolean;
+  loadingMoreTelemetry?: boolean;
+  onLoadMoreTelemetry?: () => Promise<void>;
+  onSeedData: () => Promise<void>;
+  onSimulateTick: (machine: Machine) => Promise<void>;
+  onAcknowledgeAlert: (alertId: string) => Promise<void>;
+  onNavigateTab: (tab: string) => void;
+}
+
+export function DashboardOverview({
+  role,
+  machines,
+  telemetryLogs,
+  reports,
+  decryptedNotes,
+  schedules,
+  spareParts,
+  alerts,
+  hasMoreTelemetry,
+  loadingMoreTelemetry,
+  onLoadMoreTelemetry,
+  onSeedData,
+  onSimulateTick,
+  onAcknowledgeAlert,
+  onNavigateTab,
+}: DashboardOverviewProps) {
+  const [selectedMachineId, setSelectedMachineId] = useState<string>('all');
+  const [selectedDivision, setSelectedDivision] = useState<string>('all');
+  const [seeding, setSeeding] = useState(false);
+  const [simulating, setSimulating] = useState(false);
+  const [autoStream, setAutoStream] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
+
+  const canManage = role === 'admin' || role === 'manager';
+  const canOperateSensors =
+    role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
+
+  const divisions = useMemo(() => {
+    const set = new Set<string>();
+    machines.forEach((m) => set.add(m.division?.trim() || 'Divisi Umum'));
+    return Array.from(set).sort();
+  }, [machines]);
+
+  const scopedMachines = useMemo(() => {
+    if (selectedDivision === 'all') return machines;
+    return machines.filter((m) => (m.division?.trim() || 'Divisi Umum') === selectedDivision);
+  }, [machines, selectedDivision]);
+
+  const scopedReports = useMemo(() => {
+    if (selectedDivision === 'all') return reports;
+    const ids = new Set(scopedMachines.map((m) => m.id));
+    return reports.filter((r) => ids.has(r.machineId));
+  }, [reports, scopedMachines, selectedDivision]);
+
+  const mttrMtbf = useMemo(
+    () => computeMttrMtbfMetrics(scopedMachines, scopedReports),
+    [scopedMachines, scopedReports]
+  );
+
+  useEffect(() => {
+    if (!autoStream || !canOperateSensors || scopedMachines.length === 0) return;
+    const timer = window.setInterval(() => {
+      const target =
+        selectedMachineId === 'all'
+          ? scopedMachines[Math.floor(Math.random() * scopedMachines.length)]
+          : scopedMachines.find((m) => m.id === selectedMachineId) || scopedMachines[0];
+      if (target) {
+        void onSimulateTick(target);
+      }
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [autoStream, canOperateSensors, scopedMachines, selectedMachineId, onSimulateTick]);
+
+  const divisionSummary = useMemo(() => {
+    const map = new Map<string, Machine[]>();
+    machines.forEach((m) => {
+      const divName = m.division?.trim() || 'Divisi Umum';
+      const arr = map.get(divName) || [];
+      arr.push(m);
+      map.set(divName, arr);
+    });
+    return Array.from(map.entries()).map(([divName, list]) => ({
+      divName,
+      total: list.length,
+      operational: list.filter((m) => m.status === 'operational').length,
+      issues: list.filter((m) => m.status === 'warning' || m.status === 'critical').length,
+      avgHealth: Math.round(list.reduce((a, b) => a + b.healthScore, 0) / list.length),
+      avgTemp: (list.reduce((a, b) => a + b.temperature, 0) / list.length).toFixed(1),
+      totalPowerKw: list.reduce((a, b) => a + b.powerKw, 0).toFixed(1),
+    }));
+  }, [machines]);
+
+  const activeAlerts = useMemo(() => alerts.filter((a) => !a.acknowledged), [alerts]);
+  const operationalCount = useMemo(
+    () => scopedMachines.filter((m) => m.status === 'operational').length,
+    [scopedMachines]
+  );
+  const avgHealth = useMemo(() => {
+    if (scopedMachines.length === 0) return 0;
+    return Math.round(scopedMachines.reduce((acc, m) => acc + m.healthScore, 0) / scopedMachines.length);
+  }, [scopedMachines]);
+
+  const openReportsCount = useMemo(
+    () => scopedReports.filter((r) => r.status === 'open' || r.status === 'in_progress').length,
+    [scopedReports]
+  );
+
+  const dueSchedules = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const in7Days = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    return schedules.filter((s) => s.status !== 'completed' && s.dueDate <= in7Days).map((s) => ({
+      ...s,
+      isOverdue: s.dueDate < today || s.status === 'overdue',
+    }));
+  }, [schedules]);
+
+  const lowStockParts = useMemo(
+    () => spareParts.filter((p) => p.stock <= p.minStock),
+    [spareParts]
+  );
+
+  const chartSeries = useMemo(() => {
+    const allowedIds = new Set(scopedMachines.map((m) => m.id));
+    const filtered = telemetryLogs.filter((t) => {
+      if (!allowedIds.has(t.machineId)) return false;
+      return selectedMachineId === 'all' || t.machineId === selectedMachineId;
+    });
+
+    return [...filtered]
+      .reverse()
+      .slice(-18)
+      .map((item, idx) => ({
+        label: item.machineName.split(' ')[0] + ` #${idx + 1}`,
+        temperature: item.temperature,
+        vibration: Number((item.vibration * 10).toFixed(1)),
+        healthScore: item.healthScore,
+        powerKw: item.powerKw,
+      }));
+  }, [telemetryLogs, selectedMachineId, scopedMachines]);
+
+  const dailySummarySeries = useMemo(() => {
+    return scopedMachines.map((m) => ({
+      name: m.code,
+      health: m.healthScore,
+      powerKw: m.powerKw,
+      temperature: m.temperature,
+    }));
+  }, [scopedMachines]);
+
+  const handleSeed = async () => {
+    setSeeding(true);
+    try {
+      await onSeedData();
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleBatchSimulate = async () => {
+    if (machines.length === 0) return;
+    setSimulating(true);
+    try {
+      const target =
+        selectedMachineId === 'all'
+          ? machines[Math.floor(Math.random() * machines.length)]
+          : machines.find((m) => m.id === selectedMachineId) || machines[0];
+      await onSimulateTick(target);
+    } finally {
+      setSimulating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header Action Bar */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div>
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Dasbor Analitik & Monitoring Harian
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Ringkasan kondisi sensor IoT, jadwal servis, laporan kerusakan, dan kesiapan suku cadang
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+          {divisions.length > 0 && (
+            <select
+              value={selectedDivision}
+              onChange={(e) => {
+                setSelectedDivision(e.target.value);
+                setSelectedMachineId('all');
+              }}
+              aria-label="Filter analitik berdasarkan divisi"
+              className="col-span-2 sm:col-span-1 min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200"
+            >
+              <option value="all">Semua Divisi</option>
+              {divisions.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          )}
+          {canOperateSensors && machines.length > 0 && (
+            <>
+              <button
+                type="button"
+                disabled={simulating}
+                onClick={handleBatchSimulate}
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${simulating ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Catat Pembacaan IoT</span>
+                <span className="sm:hidden">Catat IoT</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoStream((prev) => !prev)}
+                aria-pressed={autoStream}
+                className={`min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  autoStream
+                    ? 'border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>{autoStream ? 'Live ON (15d)' : 'Live Stream'}</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            disabled={exportingPdf}
+            onClick={async () => {
+              setExportingPdf(true);
+              try {
+                await exportAnalyticsAndDamageToPDF(
+                  machines,
+                  telemetryLogs,
+                  reports,
+                  schedules,
+                  spareParts,
+                  decryptedNotes
+                );
+              } catch (err) {
+                console.warn('Gagal export PDF:', err);
+              } finally {
+                setExportingPdf(false);
+              }
+            }}
+            className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+            <span className="hidden sm:inline">
+              {exportingPdf ? 'Menyiapkan PDF...' : 'Export Analitik & Kerusakan (PDF)'}
+            </span>
+            <span className="sm:hidden">{exportingPdf ? 'PDF...' : 'Export PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingExcel}
+            onClick={async () => {
+              setExportingExcel(true);
+              try {
+                await exportFullReportToExcel(
+                  machines,
+                  reports,
+                  schedules,
+                  spareParts,
+                  decryptedNotes
+                );
+              } catch (err) {
+                console.warn('Gagal export Excel:', err);
+              } finally {
+                setExportingExcel(false);
+              }
+            }}
+            className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{exportingExcel ? 'Excel...' : 'Export Excel'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Empty Facility Onboarding Card */}
+      {machines.length === 0 && (
+        <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Belum Ada Mesin Terdaftar di Database Firestore
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              {canManage
+                ? 'Inisialisasi 4 mesin industri (CNC, Hydraulic Press, Compressor, Robot Arm), jadwal servis, dan stok suku cadang awal.'
+                : 'Hubungi Admin atau Manager untuk menambahkan aset mesin ke dalam sistem.'}
+            </p>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={handleSeed}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Database className="w-4 h-4" />
+              {seeding ? 'Mengisi Data...' : 'Inisialisasi Data Pabrik'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Emergency Push Alert Banner */}
+      {activeAlerts.length > 0 && (
+        <div className="rounded-xl border border-red-300 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-red-700 dark:text-red-300 font-semibold text-sm">
+              <AlertOctagon className="w-4 h-4 shrink-0" />
+              <span>Peringatan Darurat Real-Time ({activeAlerts.length} Aktif)</span>
+            </div>
+          </div>
+          <div className="divide-y divide-red-200/70 dark:divide-red-900/50">
+            {activeAlerts.slice(0, 3).map((alertItem) => (
+              <div key={alertItem.id} className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs sm:text-sm text-red-900 dark:text-red-100">
+                  <span className="font-semibold">{alertItem.machineName}</span>
+                  <span className="mx-2 text-red-400">·</span>
+                  <span>{alertItem.message}</span>
+                </div>
+                {canOperateSensors && (
+                  <button
+                    type="button"
+                    onClick={() => onAcknowledgeAlert(alertItem.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Konfirmasi Tangani
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 4-Column KPI Strip (2x2 compact on mobile, 4-col on desktop) */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="p-3.5 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 sm:mb-2 gap-1">
+            <span className="truncate">Mesin Operasional</span>
+            <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          </div>
+          <div className="font-mono text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {operationalCount} / {scopedMachines.length}
+          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {scopedMachines.filter((m) => m.status === 'critical').length} kritis · {scopedMachines.filter((m) => m.status === 'warning').length} peringatan
+          </p>
+        </div>
+
+        <div className="p-3.5 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 sm:mb-2 gap-1">
+            <span className="truncate">Rata-Rata Health</span>
+            <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+          </div>
+          <div className="font-mono text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {avgHealth}%
+          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Suhu, vibrasi, & daya
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('reports')}
+          className="text-left p-3.5 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 sm:mb-2 gap-1">
+            <span className="truncate">Kerusakan Aktif</span>
+            <Wrench className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+          </div>
+          <div className="font-mono text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {openReportsCount}
+          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Total {scopedReports.length} laporan (E2EE)
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('schedules')}
+          className="text-left p-3.5 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 sm:mb-2 gap-1">
+            <span className="truncate">Servis & Stok</span>
+            <CalendarClock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+          </div>
+          <div className="font-mono text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {dueSchedules.length} Jadwal
+          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {lowStockParts.length} part stok menipis
+          </p>
+        </button>
+      </div>
+
+      {/* Reliability Engineering Metrics (MTTR & MTBF) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              MTTR (Mean Time To Repair)
+            </p>
+            <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+              {mttrMtbf.mttrMinutes > 0 ? `${mttrMtbf.mttrMinutes} Menit` : 'Belum Ada Data'}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Rata-rata durasi pemulihan dari {mttrMtbf.measuredRepairs} perbaikan selesai
+            </p>
+          </div>
+          <Clock className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0 opacity-85" />
+        </div>
+
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              MTBF (Mean Time Between Failures)
+            </p>
+            <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+              {mttrMtbf.mtbfHours} Jam
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Estimasi jeda antar gangguan berdasarkan {scopedMachines.length} unit aktif
+            </p>
+          </div>
+          <ShieldCheck className="w-8 h-8 text-emerald-600 dark:text-emerald-400 shrink-0 opacity-85" />
+        </div>
+      </div>
+
+      {/* Visual Performance Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+        <div className="lg:col-span-7 min-w-0 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-5">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Grafik Performa Sensor IoT Real-Time
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Tren Suhu (°C), Health Score (%), dan Vibrasi (x10 mm/s)
+              </p>
+            </div>
+            <select
+              value={selectedMachineId}
+              onChange={(e) => setSelectedMachineId(e.target.value)}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+            >
+              <option value="all">Semua Mesin ({scopedMachines.length})</option>
+              {scopedMachines.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.code} — {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="h-60 sm:h-72 lg:h-80 w-full">
+            {chartSeries.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartSeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="tempGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#f97316" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#f97316" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="healthGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#4f46e5" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                  <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                      border: '1px solid rgba(51, 65, 85, 0.8)',
+                      borderRadius: '8px',
+                      color: '#f8fafc',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="healthScore"
+                    name="Health Score (%)"
+                    stroke="#4f46e5"
+                    strokeWidth={2}
+                    fill="url(#healthGrad)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="temperature"
+                    name="Suhu (°C)"
+                    stroke="#f97316"
+                    strokeWidth={2}
+                    fill="url(#tempGrad)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="vibration"
+                    name="Vibrasi (x0.1 mm/s)"
+                    stroke="#10b981"
+                    strokeWidth={2}
+                    fillOpacity={0}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                Belum ada riwayat pembacaan sensor IoT.
+              </div>
+            )}
+          </div>
+
+          {hasMoreTelemetry && onLoadMoreTelemetry && (
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                Menampilkan {telemetryLogs.length} log sensor terbaru
+              </span>
+              <button
+                type="button"
+                disabled={loadingMoreTelemetry}
+                onClick={onLoadMoreTelemetry}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+              >
+                {loadingMoreTelemetry ? 'Memuat Log...' : 'Muat Log Lebih Lama (+30)'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 min-w-0 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="mb-4 sm:mb-5">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Analitik Harian Beban Daya & Kesehatan Unit
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Perbandingan Health Score (%) vs Daya Listrik (kW) per mesin
+            </p>
+          </div>
+
+          <div className="h-60 sm:h-72 lg:h-80 w-full">
+            {dailySummarySeries.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dailySummarySeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                  <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                      border: '1px solid rgba(51, 65, 85, 0.8)',
+                      borderRadius: '8px',
+                      color: '#f8fafc',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="health" name="Health (%)" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="powerKw" name="Daya (kW)" fill="#0284c7" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                Belum ada data mesin untuk analitik harian.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Pengelompokan Performa per Divisi */}
+      {divisionSummary.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Pengelompokan Mesin & Performa per Divisi
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Klik baris divisi untuk memfilter grafik dasbor berdasarkan divisi tersebut
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('machines')}
+              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
+            >
+              Kelola Mesin per Divisi
+            </button>
+          </div>
+          {/* Mobile Cards for Divisions */}
+          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {divisionSummary.map((div) => {
+              const isSelected = selectedDivision === div.divName;
+              return (
+                <button
+                  key={div.divName}
+                  type="button"
+                  onClick={() =>
+                    setSelectedDivision((prev) => (prev === div.divName ? 'all' : div.divName))
+                  }
+                  className={`w-full text-left p-4 transition-colors ${
+                    isSelected
+                      ? 'bg-indigo-50/70 dark:bg-indigo-950/30'
+                      : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="font-medium text-sm text-slate-900 dark:text-white truncate">
+                      {div.divName}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums shrink-0">
+                      Health {div.avgHealth}%
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    <span>{div.operational}/{div.total} Operasional</span>
+                    {div.issues > 0 && (
+                      <span className="text-amber-600 dark:text-amber-400">{div.issues} Isu</span>
+                    )}
+                    <span>{div.avgTemp} °C</span>
+                    <span>{div.totalPowerKw} kW</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table for Divisions */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <th className="py-3 px-4">Divisi</th>
+                  <th className="py-3 px-4 text-right">Total Unit</th>
+                  <th className="py-3 px-4 text-right">Operasional</th>
+                  <th className="py-3 px-4 text-right">Perlu Perhatian</th>
+                  <th className="py-3 px-4 text-right">Rata-Rata Health</th>
+                  <th className="py-3 px-4 text-right">Suhu Rata-Rata</th>
+                  <th className="py-3 px-4 text-right">Total Daya</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                {divisionSummary.map((div) => {
+                  const isSelected = selectedDivision === div.divName;
+                  return (
+                    <tr
+                      key={div.divName}
+                      onClick={() =>
+                        setSelectedDivision((prev) => (prev === div.divName ? 'all' : div.divName))
+                      }
+                      className={`cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-indigo-50/70 dark:bg-indigo-950/30'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
+                        {div.divName}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">{div.total}</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {div.operational}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        {div.issues}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
+                        {div.avgHealth}%
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">{div.avgTemp} °C</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">{div.totalPowerKw} kW</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Split: Service Reminders + Low Stock Parts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Notifikasi Pengingat Perawatan Berkala
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('schedules')}
+              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Kelola Jadwal
+            </button>
+          </div>
+          {dueSchedules.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
+              Semua jadwal servis berkala dalam kondisi aman.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {dueSchedules.slice(0, 5).map((item) => (
+                <div key={item.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                      {item.title}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {item.machineCode} · {item.machineName} · Jatuh tempo {item.dueDate}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-medium shrink-0 ${
+                      item.isOverdue
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {item.isOverdue ? 'Terlambat' : 'Segera Servis'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Peringatan Stok Suku Cadang Menipis
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('parts')}
+              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Buka Gudang
+            </button>
+          </div>
+          {lowStockParts.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
+              Semua stok suku cadang berada di atas batas minimum.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {lowStockParts.slice(0, 5).map((part) => (
+                <div key={part.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                      {part.name}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                      {part.partNumber} · {part.location}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="font-mono text-sm font-semibold text-red-600 dark:text-red-400 tabular-nums">
+                      {part.stock} {part.unit}
+                    </span>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Min {part.minStock} {part.unit}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

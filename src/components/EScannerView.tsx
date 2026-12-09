@@ -1,0 +1,399 @@
+import { useEffect, useRef, useState } from 'react';
+import { Html5Qrcode } from 'html5-qrcode';
+import {
+  AlertTriangle,
+  Camera,
+  CameraOff,
+  CheckCircle2,
+  Download,
+  QrCode,
+  RefreshCw,
+  Search,
+  Upload,
+} from 'lucide-react';
+import type { Machine, UserRole } from '../types/cmms';
+import { downloadMachineBarcodePng, MachineQrBarcode } from './MachineQrBarcode';
+
+interface EScannerViewProps {
+  role: UserRole;
+  machines: Machine[];
+  onRecordTelemetry: (machine: Machine) => Promise<void>;
+  onOpenReportModal: (machine: Machine) => void;
+}
+
+export function EScannerView({
+  role,
+  machines,
+  onRecordTelemetry,
+  onOpenReportModal,
+}: EScannerViewProps) {
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [manualCode, setManualCode] = useState('');
+  const [matchedMachine, setMatchedMachine] = useState<Machine | null>(null);
+  const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const qrContainerRef = useRef<HTMLDivElement | null>(null);
+  const [downloadingQr, setDownloadingQr] = useState(false);
+
+  const canOperateSensors =
+    role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
+
+  const lookupBarcode = (rawCode: string) => {
+    const clean = rawCode.trim().toLowerCase();
+    setLastScannedCode(rawCode.trim());
+    const found =
+      machines.find(
+        (m) => m.barcode.toLowerCase() === clean || m.code.toLowerCase() === clean
+      ) || null;
+    setMatchedMachine(found);
+    if (!found) {
+      setScanError(`Kode "${rawCode.trim()}" tidak cocok dengan aset mesin terdaftar.`);
+    } else {
+      setScanError(null);
+    }
+  };
+
+  const stopCamera = async () => {
+    if (scannerRef.current) {
+      try {
+        if (scannerRef.current.isScanning) {
+          await scannerRef.current.stop();
+        }
+        scannerRef.current.clear();
+      } catch {
+        // Ignore cleanup failure
+      }
+      scannerRef.current = null;
+    }
+    setScanning(false);
+  };
+
+  const startCamera = async () => {
+    setScanError(null);
+    try {
+      await stopCamera();
+      const html5Qr = new Html5Qrcode('escanner-reader');
+      scannerRef.current = html5Qr;
+      setScanning(true);
+      await html5Qr.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 240, height: 240 } },
+        (decodedText) => {
+          lookupBarcode(decodedText);
+          void stopCamera();
+        },
+        () => {
+          // Frame decode misses are expected during scanning
+        }
+      );
+    } catch (err) {
+      setScanning(false);
+      setScanError(
+        err instanceof Error
+          ? `Kamera tidak tersedia atau izin ditolak (${err.message}). Gunakan unggah foto barcode atau input kode di samping.`
+          : 'Kamera tidak tersedia. Gunakan unggah foto barcode atau input kode manual.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      void stopCamera();
+    };
+  }, []);
+
+  const handleFileScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setScanError(null);
+    let html5Qr: Html5Qrcode | null = null;
+    try {
+      html5Qr = new Html5Qrcode('escanner-file-temp');
+      const result = await html5Qr.scanFile(file, false);
+      lookupBarcode(result);
+    } catch {
+      setScanError('Barcode atau QR tidak terbaca dari gambar tersebut. Pastikan kode terlihat jelas.');
+    } finally {
+      try {
+        html5Qr?.clear();
+      } catch {
+        // Ignore clear errors if element was not rendered
+      }
+    }
+  };
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualCode.trim()) return;
+    lookupBarcode(manualCode);
+  };
+
+  const handleSync = async () => {
+    if (!matchedMachine) return;
+    setSyncing(true);
+    try {
+      await onRecordTelemetry(matchedMachine);
+      const updated = machines.find((m) => m.id === matchedMachine.id);
+      if (updated) setMatchedMachine(updated);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          eScanner Barcode & QR Mesin
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          Pemindaian cepat menggunakan kamera ponsel, gambar barcode, atau input kode unit
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+        {/* Scanner Controls */}
+        <div className="lg:col-span-6 min-w-0 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Pemindai Optik eScanner
+            </h2>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              {!scanning ? (
+                <button
+                  type="button"
+                  onClick={startCamera}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                >
+                  <Camera className="w-4 h-4" />
+                  Aktifkan Kamera
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={stopCamera}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-medium transition-colors"
+                >
+                  <CameraOff className="w-4 h-4" />
+                  Hentikan Kamera
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+                Scan Gambar
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileScan}
+                className="hidden"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950 min-h-[240px] flex items-center justify-center relative">
+            <div id="escanner-reader" className="w-full" />
+            <div id="escanner-file-temp" className="hidden" />
+            {!scanning && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+                <QrCode className="w-12 h-12 mb-3 text-slate-500" />
+                <p className="text-sm text-slate-300 font-medium">
+                  Arahkan kamera ke stiker QR / Barcode mesin
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Mendukung QR Code, Code-128, EAN-13, dan Code-39
+                </p>
+              </div>
+            )}
+          </div>
+
+          <form onSubmit={handleManualSubmit} className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={manualCode}
+                onChange={(e) => setManualCode(e.target.value)}
+                placeholder="Atau ketik kode barcode (mis. VP-CNC-001)..."
+                className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-sm font-medium whitespace-nowrap shrink-0"
+            >
+              Cari Unit
+            </button>
+          </form>
+
+          {machines.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                Simulasi Scan Cepat Unit Terdaftar:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {machines.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => lookupBarcode(m.barcode)}
+                    className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-indigo-400 text-xs font-mono text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    {m.barcode}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Scan Result Panel */}
+        <div className="lg:col-span-6 min-w-0 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between">
+          {scanError && (
+            <div className="mb-4 p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200">
+              {scanError}
+            </div>
+          )}
+
+          {matchedMachine ? (
+            <div className="space-y-5">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium mb-1">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Unit Teridentifikasi ({lastScannedCode})</span>
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {matchedMachine.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {matchedMachine.code} · {matchedMachine.location} · {matchedMachine.category}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="p-1.5 bg-white rounded-lg border border-slate-200">
+                    <MachineQrBarcode
+                      ref={qrContainerRef}
+                      value={matchedMachine.barcode}
+                      size={72}
+                      logoSize={20}
+                      alt={`Barcode ${matchedMachine.name}`}
+                    />
+                  </div>
+                  <span className="font-mono text-xl font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                    {matchedMachine.healthScore}%
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                <div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Suhu Sensor</span>
+                  <p className="font-mono text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {matchedMachine.temperature.toFixed(1)} °C
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Vibrasi</span>
+                  <p className="font-mono text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {matchedMachine.vibration.toFixed(2)} mm/s
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Tekanan</span>
+                  <p className="font-mono text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {matchedMachine.pressure.toFixed(1)} Bar
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Putaran</span>
+                  <p className="font-mono text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {matchedMachine.rpm} RPM
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Beban Daya</span>
+                  <p className="font-mono text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {matchedMachine.powerKw} kW
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Jadwal Servis</span>
+                  <p className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {matchedMachine.nextServiceDate}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => onOpenReportModal(matchedMachine)}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition-colors"
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                  Lapor Kerusakan + Foto
+                </button>
+                {canOperateSensors && (
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={handleSync}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+                    Catat Telemetry Saat Ini
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={downloadingQr}
+                  onClick={async () => {
+                    setDownloadingQr(true);
+                    try {
+                      await downloadMachineBarcodePng({
+                        containerEl: qrContainerRef.current,
+                        barcode: matchedMachine.barcode,
+                        code: matchedMachine.code,
+                        name: matchedMachine.name,
+                        division: matchedMachine.division,
+                      });
+                    } catch (err) {
+                      setScanError('Gagal mengunduh gambar barcode.');
+                      console.warn('Gagal unduh barcode PNG:', err);
+                    } finally {
+                      setDownloadingQr(false);
+                    }
+                  }}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  {downloadingQr ? 'Mengunduh...' : 'Download Barcode'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
+              <QrCode className="w-12 h-12 text-slate-300 dark:text-slate-700 mb-3" />
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                Menunggu Pemindaian Barcode / QR
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+                Setelah barcode mesin terbaca, detail sensor IoT dan formulir pelaporan kerusakan akan terbuka secara otomatis di sini.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

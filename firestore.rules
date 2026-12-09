@@ -1,0 +1,516 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health check endpoint for startup testConnection()
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'electricalengineering.eeng@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function userActive() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (hasUserDoc() && userActive() && userRole() == 'admin');
+    }
+
+    function isManager() {
+      return hasUserDoc() && userActive() && userRole() == 'manager';
+    }
+
+    function isAdminOrManager() {
+      return isAdmin() || isManager();
+    }
+
+    function isSupervisor() {
+      return hasUserDoc() && userActive() && userRole() == 'supervisor';
+    }
+
+    function isSupervisorOrAbove() {
+      return isAdminOrManager() || isSupervisor();
+    }
+
+    function isTechnicianOrAbove() {
+      return isSupervisorOrAbove() || (hasUserDoc() && userActive() && userRole() == 'technician');
+    }
+
+    function isStaffOrTechnicianOrAbove() {
+      return isTechnicianOrAbove() || (hasUserDoc() && userActive() && userRole() == 'staff');
+    }
+
+    function isActiveMember() {
+      return isBootstrapAdmin() || (hasUserDoc() && userActive());
+    }
+
+    function machineExists(machineId) {
+      return isValidId(machineId) && exists(/databases/$(database)/documents/machines/$(machineId));
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'department', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'department', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['admin', 'manager', 'supervisor', 'technician', 'staff', 'operator']
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMachine(data) {
+      return data.keys().hasAll([
+          'code', 'barcode', 'name', 'category', 'location', 'status',
+          'healthScore', 'temperature', 'vibration', 'pressure', 'rpm', 'powerKw',
+          'lastServiceDate', 'nextServiceDate', 'serviceIntervalDays',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'barcode', 'name', 'division', 'category', 'location', 'imageUrl', 'status',
+          'healthScore', 'temperature', 'vibration', 'pressure', 'rpm', 'powerKw',
+          'lastServiceDate', 'nextServiceDate', 'serviceIntervalDays',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 32 && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64 && data.barcode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && (!('division' in data) || (data.division is string && data.division.size() >= 2 && data.division.size() <= 80))
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 100
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && data.status in ['operational', 'warning', 'critical', 'maintenance']
+        && data.healthScore is number && data.healthScore >= 0 && data.healthScore <= 100
+        && data.temperature is number && data.temperature >= -50 && data.temperature <= 500
+        && data.vibration is number && data.vibration >= 0 && data.vibration <= 200
+        && data.pressure is number && data.pressure >= 0 && data.pressure <= 10000
+        && data.rpm is number && data.rpm >= 0 && data.rpm <= 100000
+        && data.powerKw is number && data.powerKw >= 0 && data.powerKw <= 10000
+        && data.lastServiceDate is string && data.lastServiceDate.size() <= 20
+        && data.nextServiceDate is string && data.nextServiceDate.size() <= 20
+        && data.serviceIntervalDays is number && data.serviceIntervalDays >= 1 && data.serviceIntervalDays <= 3650
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTelemetryLog(data) {
+      return data.keys().hasAll([
+          'machineId', 'machineName', 'temperature', 'vibration', 'pressure',
+          'rpm', 'powerKw', 'healthScore', 'dateKey', 'recordedBy', 'recordedAt'
+        ])
+        && data.keys().hasOnly([
+          'machineId', 'machineName', 'temperature', 'vibration', 'pressure',
+          'rpm', 'powerKw', 'healthScore', 'dateKey', 'recordedBy', 'recordedAt'
+        ])
+        && isValidId(data.machineId)
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 120
+        && data.temperature is number && data.temperature >= -50 && data.temperature <= 500
+        && data.vibration is number && data.vibration >= 0 && data.vibration <= 200
+        && data.pressure is number && data.pressure >= 0 && data.pressure <= 10000
+        && data.rpm is number && data.rpm >= 0 && data.rpm <= 100000
+        && data.powerKw is number && data.powerKw >= 0 && data.powerKw <= 10000
+        && data.healthScore is number && data.healthScore >= 0 && data.healthScore <= 100
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidId(data.recordedBy)
+        && data.recordedAt is timestamp;
+    }
+
+    function isValidDamageReport(data) {
+      return data.keys().hasAll([
+          'machineId', 'machineName', 'machineCode', 'reporterId', 'reporterName',
+          'severity', 'title', 'encryptedPayload', 'isEncrypted', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'machineId', 'machineName', 'machineCode', 'reporterId', 'reporterName',
+          'severity', 'title', 'encryptedPayload', 'isEncrypted', 'photoDataUrl',
+          'status', 'assignedTo', 'resolutionNote', 'partsUsedSummary', 'repairMinutes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.machineId)
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 120
+        && data.machineCode is string && data.machineCode.size() >= 1 && data.machineCode.size() <= 32
+        && isValidId(data.reporterId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 100
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.encryptedPayload is string && data.encryptedPayload.size() >= 4 && data.encryptedPayload.size() <= 8000
+        && data.isEncrypted is bool
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 280000))
+        && data.status in ['open', 'in_progress', 'resolved', 'closed']
+        && (!('assignedTo' in data) || (data.assignedTo is string && data.assignedTo.size() <= 120))
+        && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 2000))
+        && (!('partsUsedSummary' in data) || (data.partsUsedSummary is string && data.partsUsedSummary.size() <= 300))
+        && (!('repairMinutes' in data) || (data.repairMinutes is number && data.repairMinutes >= 0 && data.repairMinutes <= 100000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceSchedule(data) {
+      return data.keys().hasAll([
+          'machineId', 'machineName', 'machineCode', 'title', 'maintenanceType',
+          'dueDate', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'machineId', 'machineName', 'machineCode', 'title', 'maintenanceType',
+          'dueDate', 'priority', 'status', 'assignedTo', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.machineId)
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 120
+        && data.machineCode is string && data.machineCode.size() >= 1 && data.machineCode.size() <= 32
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.maintenanceType in ['preventive', 'calibration', 'inspection', 'overhaul']
+        && data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 20
+        && data.priority in ['normal', 'urgent']
+        && data.status in ['scheduled', 'overdue', 'completed']
+        && (!('assignedTo' in data) || (data.assignedTo is string && data.assignedTo.size() <= 120))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSparePart(data) {
+      return data.keys().hasAll([
+          'partNumber', 'name', 'category', 'stock', 'minStock', 'unit',
+          'unitPrice', 'location', 'compatibleMachines', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'partNumber', 'name', 'category', 'stock', 'minStock', 'unit',
+          'unitPrice', 'location', 'compatibleMachines', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.partNumber is string && data.partNumber.size() >= 2 && data.partNumber.size() <= 40 && data.partNumber.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.stock is number && data.stock >= 0 && data.stock <= 1000000
+        && data.minStock is number && data.minStock >= 0 && data.minStock <= 100000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000000
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 80
+        && data.compatibleMachines is list && data.compatibleMachines.size() <= 20
+        && (data.compatibleMachines.size() == 0 || (data.compatibleMachines[0] is string && data.compatibleMachines[0].size() <= 64))
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlert(data) {
+      return data.keys().hasAll([
+          'machineId', 'machineName', 'severity', 'message', 'acknowledged',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'machineId', 'machineName', 'severity', 'message', 'acknowledged',
+          'acknowledgedBy', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.machineId)
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 120
+        && data.severity in ['warning', 'emergency']
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 400
+        && data.acknowledged is bool
+        && (!('acknowledgedBy' in data) || (data.acknowledgedBy is string && data.acknowledgedBy.size() <= 120))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'
+        ])
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.actorRole in ['admin', 'manager', 'supervisor', 'technician', 'staff', 'operator']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.targetCollection is string && data.targetCollection.size() >= 2 && data.targetCollection.size() <= 40
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrManager());
+      allow list: if isVerifiedUser()
+        && request.query.limit != null
+        && request.query.limit <= 100
+        && (isAdminOrManager() || resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && (
+            (isBootstrapAdmin() && incoming().role == 'admin') ||
+            (!isBootstrapAdmin() && incoming().role == 'operator')
+          )) ||
+          isAdmin()
+        );
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isManager()
+            && existing().role != 'admin'
+            && incoming().role in ['operator', 'staff', 'technician', 'supervisor', 'manager']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'department', 'isActive', 'updatedAt'])) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdminOrManager());
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
+        allow delete: if isValidId(userId) && docId == 'info' && isAdmin();
+      }
+    }
+
+    match /machines/{machineId} {
+      allow get: if isValidId(machineId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(machineId)
+        && isAdminOrManager()
+        && isValidMachine(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(machineId)
+        && isActiveMember()
+        && isValidMachine(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdminOrManager() ||
+          (isTechnicianOrAbove() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'healthScore', 'temperature', 'vibration', 'pressure', 'rpm', 'powerKw',
+            'lastServiceDate', 'nextServiceDate', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isValidId(machineId) && isAdmin();
+    }
+
+    match /telemetryLogs/{logId} {
+      allow get: if isValidId(logId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(logId)
+        && isActiveMember()
+        && isValidTelemetryLog(incoming())
+        && incoming().recordedBy == request.auth.uid
+        && incoming().recordedAt == request.time
+        && machineExists(incoming().machineId);
+
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /damageReports/{reportId} {
+      allow get: if isValidId(reportId) && isActiveMember() && (resource.data.reporterId == request.auth.uid || isTechnicianOrAbove());
+      allow list: if isActiveMember()
+        && request.query.limit != null
+        && request.query.limit <= 100
+        && (isTechnicianOrAbove() || resource.data.reporterId == request.auth.uid);
+
+      allow create: if isValidId(reportId)
+        && isActiveMember()
+        && isValidDamageReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && machineExists(incoming().machineId);
+
+      allow update: if isValidId(reportId)
+        && isActiveMember()
+        && isValidDamageReport(incoming())
+        && incoming().machineId == existing().machineId
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'closed' || isAdmin())
+        && (
+          isAdminOrManager() ||
+          (isTechnicianOrAbove() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedTo', 'resolutionNote', 'partsUsedSummary', 'repairMinutes', 'updatedAt'])) ||
+          (existing().reporterId == request.auth.uid && existing().status == 'open' && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'encryptedPayload', 'severity', 'photoDataUrl', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    match /serviceSchedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(scheduleId)
+        && isTechnicianOrAbove()
+        && isValidServiceSchedule(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && machineExists(incoming().machineId);
+
+      allow update: if isValidId(scheduleId)
+        && isTechnicianOrAbove()
+        && isValidServiceSchedule(incoming())
+        && incoming().machineId == existing().machineId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'completed' || isSupervisorOrAbove())
+        && (
+          isSupervisorOrAbove() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(scheduleId) && isAdminOrManager();
+    }
+
+    match /spareParts/{partId} {
+      allow get: if isValidId(partId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(partId)
+        && isAdminOrManager()
+        && isValidSparePart(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(partId)
+        && isStaffOrTechnicianOrAbove()
+        && isValidSparePart(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdminOrManager() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedBy', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(partId) && isAdmin();
+    }
+
+    match /alerts/{alertId} {
+      allow get: if isValidId(alertId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(alertId)
+        && isActiveMember()
+        && isValidAlert(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().acknowledged == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && machineExists(incoming().machineId);
+
+      allow update: if isValidId(alertId)
+        && isTechnicianOrAbove()
+        && isValidAlert(incoming())
+        && incoming().machineId == existing().machineId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdminOrManager() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged', 'acknowledgedBy', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(alertId) && isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSupervisorOrAbove();
+      allow list: if isSupervisorOrAbove() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(logId)
+        && isActiveMember()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}

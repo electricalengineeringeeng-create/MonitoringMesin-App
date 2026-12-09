@@ -1,0 +1,748 @@
+import { useMemo, useRef, useState } from 'react';
+import { downloadMachineBarcodePng, MachineQrBarcode } from './MachineQrBarcode';
+import { exportBatchBarcodesToPDF } from '../utils/exportReports';
+import {
+  Activity,
+  AlertTriangle,
+  Building2,
+  Cpu,
+  Download,
+  Gauge,
+  LayoutGrid,
+  Layers,
+  Plus,
+  Printer,
+  QrCode,
+  RefreshCw,
+  Search,
+  Thermometer,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { DEFAULT_DIVISIONS, type Machine, type MachineStatus, type UserRole } from '../types/cmms';
+
+interface MachineFleetViewProps {
+  role: UserRole;
+  machines: Machine[];
+  onAddMachine: (payload: {
+    code: string;
+    barcode: string;
+    name: string;
+    division: string;
+    category: string;
+    location: string;
+    serviceIntervalDays: number;
+    nextServiceDate: string;
+  }) => Promise<void>;
+  onUpdateDivision: (machineId: string, division: string) => Promise<void>;
+  onRecordTelemetry: (machine: Machine) => Promise<void>;
+  onOpenReportModal: (machine: Machine) => void;
+  onDeleteMachine: (machineId: string) => Promise<void>;
+}
+
+const STATUS_META: Record<MachineStatus, { label: string; colorClass: string }> = {
+  operational: { label: 'Operasional', colorClass: 'text-emerald-600 dark:text-emerald-400' },
+  warning: { label: 'Peringatan', colorClass: 'text-amber-600 dark:text-amber-400' },
+  critical: { label: 'Kritis', colorClass: 'text-red-600 dark:text-red-400' },
+  maintenance: { label: 'Perawatan', colorClass: 'text-indigo-600 dark:text-indigo-400' },
+};
+
+export function MachineFleetView({
+  role,
+  machines,
+  onAddMachine,
+  onUpdateDivision,
+  onRecordTelemetry,
+  onOpenReportModal,
+  onDeleteMachine,
+}: MachineFleetViewProps) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | MachineStatus>('all');
+  const [divisionFilter, setDivisionFilter] = useState<string>('all');
+  const [groupByDivision, setGroupByDivision] = useState<boolean>(true);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [qrMachine, setQrMachine] = useState<Machine | null>(null);
+  const [downloadingQr, setDownloadingQr] = useState(false);
+  const [printingBatch, setPrintingBatch] = useState(false);
+  const qrContainerRef = useRef<HTMLDivElement | null>(null);
+  const batchRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const [code, setCode] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [name, setName] = useState('');
+  const [division, setDivision] = useState<string>(DEFAULT_DIVISIONS[0]);
+  const [category, setCategory] = useState('CNC Machining');
+  const [location, setLocation] = useState('Lini A - Bay 02');
+  const [serviceIntervalDays, setServiceIntervalDays] = useState(30);
+  const [nextServiceDate, setNextServiceDate] = useState(
+    new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+  );
+
+  const canManage = role === 'admin' || role === 'manager';
+  const canUpdateSensor =
+    role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
+
+  const availableDivisions = useMemo(() => {
+    const set = new Set<string>(DEFAULT_DIVISIONS);
+    machines.forEach((m) => {
+      set.add(m.division?.trim() || 'Divisi Umum');
+    });
+    return Array.from(set);
+  }, [machines]);
+
+  const machineDivisionsPresent = useMemo(() => {
+    const set = new Set<string>();
+    machines.forEach((m) => {
+      set.add(m.division?.trim() || 'Divisi Umum');
+    });
+    return Array.from(set).sort();
+  }, [machines]);
+
+  const filteredMachines = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return machines.filter((m) => {
+      const mDiv = m.division?.trim() || 'Divisi Umum';
+      const matchesDivision = divisionFilter === 'all' || mDiv === divisionFilter;
+      const matchesStatus = statusFilter === 'all' || m.status === statusFilter;
+      const matchesQuery =
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        m.code.toLowerCase().includes(q) ||
+        m.barcode.toLowerCase().includes(q) ||
+        m.location.toLowerCase().includes(q) ||
+        mDiv.toLowerCase().includes(q);
+      return matchesDivision && matchesStatus && matchesQuery;
+    });
+  }, [machines, searchTerm, statusFilter, divisionFilter]);
+
+  const groupedByDivision = useMemo(() => {
+    const groups = new Map<string, Machine[]>();
+    filteredMachines.forEach((m) => {
+      const divName = m.division?.trim() || 'Divisi Umum';
+      const existingList = groups.get(divName) || [];
+      existingList.push(m);
+      groups.set(divName, existingList);
+    });
+    return Array.from(groups.entries()).map(([divName, items]) => {
+      const avgHealth = Math.round(
+        items.reduce((acc, item) => acc + item.healthScore, 0) / items.length
+      );
+      const totalPower = items.reduce((acc, item) => acc + item.powerKw, 0).toFixed(1);
+      const operational = items.filter((item) => item.status === 'operational').length;
+      return {
+        divName,
+        items,
+        avgHealth,
+        totalPower,
+        operational,
+      };
+    });
+  }, [filteredMachines]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!code.trim() || !name.trim()) return;
+    await onAddMachine({
+      code,
+      barcode: barcode.trim() || `VP-${code.trim().toUpperCase()}`,
+      name,
+      division: division.trim() || 'Divisi Umum',
+      category,
+      location,
+      serviceIntervalDays,
+      nextServiceDate,
+    });
+    setCode('');
+    setBarcode('');
+    setName('');
+    setShowAddModal(false);
+  };
+
+  const handleTelemetryTick = async (machine: Machine) => {
+    setBusyId(machine.id);
+    try {
+      await onRecordTelemetry(machine);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const renderMachineCard = (machine: Machine) => {
+    const st = STATUS_META[machine.status];
+    const mDiv = machine.division?.trim() || 'Divisi Umum';
+    return (
+      <div
+        key={machine.id}
+        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
+      >
+        <div className="h-44 bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
+          {machine.imageUrl ? (
+            <img
+              src={machine.imageUrl}
+              alt={machine.name}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-slate-400">
+              <Cpu className="w-12 h-12" />
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent flex items-end justify-between p-4">
+            <div>
+              <p className="font-mono text-xs text-slate-200">
+                {machine.code} · {machine.barcode}
+              </p>
+              <h3 className="text-base font-semibold text-white">{machine.name}</h3>
+            </div>
+            <span className="font-mono text-sm font-bold text-white tabular-nums">
+              {machine.healthScore}% Health
+            </span>
+          </div>
+        </div>
+
+        <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+          <div>
+            <div className="flex items-center justify-between gap-3 text-xs mb-3">
+              <span className="text-slate-500 dark:text-slate-400">
+                {mDiv} · {machine.category} · {machine.location}
+              </span>
+              <span className={`font-semibold shrink-0 ${st.colorClass}`}>{st.label}</span>
+            </div>
+
+            {canManage && (
+              <div className="mb-3 flex items-center gap-2 text-xs">
+                <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Divisi:</span>
+                <select
+                  value={mDiv}
+                  onChange={(e) => onUpdateDivision(machine.id, e.target.value)}
+                  aria-label={`Ubah divisi untuk ${machine.name}`}
+                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  {Array.from(new Set([...availableDivisions, mDiv])).map((divOpt) => (
+                    <option key={divOpt} value={divOpt}>
+                      {divOpt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* IoT Sensor Matrix */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-slate-100 dark:border-slate-800">
+              <div>
+                <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                  <Thermometer className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Suhu</span>
+                </div>
+                <p className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {machine.temperature.toFixed(1)} °C
+                </p>
+              </div>
+              <div>
+                <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                  <Activity className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Vibrasi</span>
+                </div>
+                <p className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {machine.vibration.toFixed(2)} mm/s
+                </p>
+              </div>
+              <div>
+                <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                  <Gauge className="w-3.5 h-3.5 text-sky-500" />
+                  <span>Tekanan</span>
+                </div>
+                <p className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {machine.pressure.toFixed(1)} Bar
+                </p>
+              </div>
+              <div>
+                <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                  <Cpu className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>RPM / Daya</span>
+                </div>
+                <p className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {machine.rpm} · {machine.powerKw}kW
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
+              Servis terakhir {machine.lastServiceDate} · Jadwal berikutnya{' '}
+              <span className="font-medium text-slate-800 dark:text-slate-200">
+                {machine.nextServiceDate}
+              </span>
+            </p>
+          </div>
+
+          {/* Card Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQrMachine(machine)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                Barcode / QR
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenReportModal(machine)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Lapor Kerusakan
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {canUpdateSensor && (
+                <button
+                  type="button"
+                  disabled={busyId === machine.id}
+                  onClick={() => handleTelemetryTick(machine)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${busyId === machine.id ? 'animate-spin' : ''}`} />
+                  Sync IoT
+                </button>
+              )}
+              {role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteMachine(machine.id)}
+                  aria-label={`Hapus ${machine.name}`}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Monitoring Mesin per Divisi & Sensor IoT
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Pengelompokan unit terstruktur per divisi produksi, pelacakan kondisi real-time, dan barcode perangkat
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
+          <button
+            type="button"
+            disabled={printingBatch || filteredMachines.length === 0}
+            onClick={async () => {
+              setPrintingBatch(true);
+              try {
+                await exportBatchBarcodesToPDF(
+                  filteredMachines,
+                  batchRefs.current,
+                  divisionFilter === 'all' ? 'Semua Divisi' : divisionFilter
+                );
+              } catch (err) {
+                console.warn('Gagal cetak batch PDF:', err);
+              } finally {
+                setPrintingBatch(false);
+              }
+            }}
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <span className="hidden sm:inline">
+              {printingBatch ? 'Menyiapkan PDF QR...' : 'Cetak Semua QR (PDF)'}
+            </span>
+            <span className="sm:hidden">{printingBatch ? 'PDF QR...' : 'Cetak QR PDF'}</span>
+          </button>
+
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Mesin</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Filter, Division & Grouping Bar */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 flex-1">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Cari kode, barcode, nama, divisi..."
+              className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <select
+            value={divisionFilter}
+            onChange={(e) => setDivisionFilter(e.target.value)}
+            aria-label="Filter menurut divisi"
+            className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200"
+          >
+            <option value="all">Semua Divisi ({machines.length})</option>
+            {machineDivisionsPresent.map((divName) => (
+              <option key={divName} value={divName}>
+                {divName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar">
+            {(['all', 'operational', 'warning', 'critical', 'maintenance'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  statusFilter === st
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {st === 'all' ? 'Semua' : STATUS_META[st].label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGroupByDivision(true)}
+              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                groupByDivision
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Per Divisi
+            </button>
+            <button
+              type="button"
+              onClick={() => setGroupByDivision(false)}
+              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                !groupByDivision
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              Grid
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Machines Display */}
+      {filteredMachines.length === 0 ? (
+        <div className="p-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center">
+          <Cpu className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            Tidak ada mesin yang sesuai filter saat ini.
+          </p>
+        </div>
+      ) : groupByDivision ? (
+        <div className="space-y-8">
+          {groupedByDivision.map((group) => (
+            <section key={group.divName} className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2.5">
+                  <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                    {group.divName}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  <span>{group.items.length} Unit</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{group.operational} Operasional</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Health {group.avgHealth}%</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Beban {group.totalPower} kW</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 sm:gap-6">
+                {group.items.map((machine) => renderMachineCard(machine))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 sm:gap-6">
+          {filteredMachines.map((machine) => renderMachineCard(machine))}
+        </div>
+      )}
+
+      {/* QR / Barcode Modal */}
+      {qrMachine && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-center">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Label Barcode Mesin
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQrMachine(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="inline-block p-4 bg-white rounded-xl border border-slate-200 mb-4">
+              <MachineQrBarcode
+                ref={qrContainerRef}
+                value={qrMachine.barcode}
+                size={200}
+                logoSize={50}
+                alt={`Barcode ${qrMachine.name}`}
+              />
+            </div>
+            <p className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+              {qrMachine.barcode}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {qrMachine.code} · {qrMachine.name} · {qrMachine.division || 'Divisi Umum'}
+            </p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 mt-3 mb-5">
+              Pindai kode ini menggunakan menu eScanner untuk membuka status IoT atau melapor kerusakan secara instan.
+            </p>
+            <button
+              type="button"
+              disabled={downloadingQr}
+              onClick={async () => {
+                setDownloadingQr(true);
+                try {
+                  await downloadMachineBarcodePng({
+                    containerEl: qrContainerRef.current,
+                    barcode: qrMachine.barcode,
+                    code: qrMachine.code,
+                    name: qrMachine.name,
+                    division: qrMachine.division,
+                  });
+                } catch (err) {
+                  console.warn('Gagal unduh barcode PNG:', err);
+                } finally {
+                  setDownloadingQr(false);
+                }
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              {downloadingQr ? 'Menyiapkan Gambar Barcode...' : 'Download Barcode (PNG)'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Add Machine Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 my-8">
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-2">
+                <Wrench className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                  Daftarkan Aset Mesin Baru
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Kode Mesin
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={32}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="CNC-05"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Kode Barcode / QR
+                  </label>
+                  <input
+                    minLength={3}
+                    maxLength={64}
+                    value={barcode}
+                    onChange={(e) => setBarcode(e.target.value)}
+                    placeholder="VP-CNC-005 (otomatis jika kosong)"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Nama Mesin
+                </label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Contoh: Milling 5-Axis Mazak Variaxis"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Divisi Pengelompokan
+                </label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  list="division-suggestions"
+                  value={division}
+                  onChange={(e) => setDivision(e.target.value)}
+                  placeholder="Pilih atau ketik nama divisi..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                />
+                <datalist id="division-suggestions">
+                  {availableDivisions.map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Kategori
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={60}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Lokasi Pabrik
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={100}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Interval Servis (Hari)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={serviceIntervalDays}
+                    onChange={(e) => setServiceIntervalDays(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Jadwal Servis Berikutnya
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={nextServiceDate}
+                    onChange={(e) => setNextServiceDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+                >
+                  Simpan Mesin
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Offscreen QR containers used for batch A4 PDF printing */}
+      <div className="fixed -left-[9999px] top-0 pointer-events-none opacity-0" aria-hidden="true">
+        {filteredMachines.map((m) => (
+          <div key={m.id}>
+            <MachineQrBarcode
+              ref={(el) => {
+                batchRefs.current[m.id] = el;
+              }}
+              value={m.barcode}
+              size={120}
+              logoSize={30}
+              alt={`QR ${m.code}`}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
