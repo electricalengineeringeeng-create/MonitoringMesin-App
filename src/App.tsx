@@ -338,6 +338,7 @@ function CmmsAppShell() {
                   role={cmms.userProfile.role}
                   machines={cmms.machines}
                   onAddMachine={cmms.addMachine}
+                  onUpdateMachinePhoto={cmms.updateMachinePhoto}
                   onUpdateDivision={cmms.updateMachineDivision}
                   onRecordTelemetry={cmms.recordIoTSnapshot}
                   onOpenReportModal={handleOpenReportFromMachine}
@@ -369,6 +370,7 @@ function CmmsAppShell() {
                   onBumpE2eeRevision={() => setE2eeRevision((n) => n + 1)}
                   onSubmitReport={cmms.submitDamageReport}
                   onUpdateStatus={cmms.updateReportStatus}
+                  onUpdateReportPhoto={cmms.updateReportPhoto}
                   onDeleteReport={(id) => cmms.deleteRecord('damageReports', id)}
                 />
               )}

@@ -134,7 +134,8 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-export async function uploadDamagePhotoToStorage(
+export async function uploadPhotoToStorage(
+  folder: 'machine-photos' | 'damage-photos',
   machineId: string,
   uid: string,
   compressedDataUrl: string
@@ -143,7 +144,7 @@ export async function uploadDamagePhotoToStorage(
     return compressedDataUrl;
   }
   try {
-    const safePath = `damage-photos/${machineId}/${uid}-${Date.now()}.jpg`;
+    const safePath = `${folder}/${machineId}/${uid}-${Date.now()}.jpg`;
     const storageRef = ref(storage, safePath);
     const snapshot = await uploadString(storageRef, compressedDataUrl, 'data_url');
     const url = await getDownloadURL(snapshot.ref);
@@ -152,6 +153,14 @@ export async function uploadDamagePhotoToStorage(
     // Graceful fallback to compressed JPEG data URL if Storage bucket rules/tier restrict uploads
     return compressedDataUrl;
   }
+}
+
+export async function uploadDamagePhotoToStorage(
+  machineId: string,
+  uid: string,
+  compressedDataUrl: string
+): Promise<string> {
+  return uploadPhotoToStorage('damage-photos', machineId, uid, compressedDataUrl);
 }
 
 export { firebaseConfig };

@@ -129,7 +129,7 @@ service cloud.firestore {
         && (!('division' in data) || (data.division is string && data.division.size() >= 2 && data.division.size() <= 80))
         && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
         && data.location is string && data.location.size() >= 2 && data.location.size() <= 100
-        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 280000))
         && data.status in ['operational', 'warning', 'critical', 'maintenance']
         && data.healthScore is number && data.healthScore >= 0 && data.healthScore <= 100
         && data.temperature is number && data.temperature >= -50 && data.temperature <= 500
@@ -363,7 +363,7 @@ service cloud.firestore {
           isAdminOrManager() ||
           (isTechnicianOrAbove() && incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'healthScore', 'temperature', 'vibration', 'pressure', 'rpm', 'powerKw',
-            'lastServiceDate', 'nextServiceDate', 'updatedAt'
+            'lastServiceDate', 'nextServiceDate', 'imageUrl', 'updatedAt'
           ]))
         );
 
@@ -411,7 +411,7 @@ service cloud.firestore {
         && (existing().status != 'closed' || isAdmin())
         && (
           isAdminOrManager() ||
-          (isTechnicianOrAbove() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedTo', 'resolutionNote', 'partsUsedSummary', 'repairMinutes', 'updatedAt'])) ||
+          (isTechnicianOrAbove() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedTo', 'resolutionNote', 'partsUsedSummary', 'repairMinutes', 'photoDataUrl', 'updatedAt'])) ||
           (existing().reporterId == request.auth.uid && existing().status == 'open' && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'encryptedPayload', 'severity', 'photoDataUrl', 'updatedAt']))
         );
 

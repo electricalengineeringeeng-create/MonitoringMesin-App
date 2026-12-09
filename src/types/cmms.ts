@@ -69,6 +69,25 @@ export const DEFAULT_DEPARTMENTS = [
   'Operasi Lantai Produksi',
 ] as const;
 
+export const MACHINE_PHOTO_PRESETS = [
+  {
+    label: 'CNC 5-Axis',
+    url: '/src/assets/images/cnc_milling_machine_1796777229701.jpg',
+  },
+  {
+    label: 'Hydraulic Press',
+    url: '/src/assets/images/hydraulic_press_unit_1796777230637.jpg',
+  },
+  {
+    label: 'Kompresor Turbin',
+    url: '/src/assets/images/turbine_compressor_unit_1796777229670.jpg',
+  },
+  {
+    label: 'Lengan Robotik',
+    url: '/src/assets/images/industrial_robot_arm_1796777230179.jpg',
+  },
+] as const;
+
 export interface TelemetryLog {
   id: string;
   machineId: string;

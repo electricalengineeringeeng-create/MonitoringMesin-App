@@ -1,15 +1,18 @@
 import { useMemo, useRef, useState } from 'react';
 import { downloadMachineBarcodePng, MachineQrBarcode } from './MachineQrBarcode';
+import { PhotoEditorModal } from './PhotoEditorModal';
 import { exportBatchBarcodesToPDF } from '../utils/exportReports';
 import {
   Activity,
   AlertTriangle,
   Building2,
+  Camera,
   Cpu,
   Download,
   Gauge,
   LayoutGrid,
   Layers,
+  Pencil,
   Plus,
   Printer,
   QrCode,
@@ -20,7 +23,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { DEFAULT_DIVISIONS, type Machine, type MachineStatus, type UserRole } from '../types/cmms';
+import {
+  DEFAULT_DIVISIONS,
+  type Machine,
+  MACHINE_PHOTO_PRESETS,
+  type MachineStatus,
+  type UserRole,
+} from '../types/cmms';
 
 interface MachineFleetViewProps {
   role: UserRole;
@@ -34,7 +43,9 @@ interface MachineFleetViewProps {
     location: string;
     serviceIntervalDays: number;
     nextServiceDate: string;
+    imageUrl?: string;
   }) => Promise<void>;
+  onUpdateMachinePhoto: (machineId: string, imageUrl: string) => Promise<void>;
   onUpdateDivision: (machineId: string, division: string) => Promise<void>;
   onRecordTelemetry: (machine: Machine) => Promise<void>;
   onOpenReportModal: (machine: Machine) => void;
@@ -52,6 +63,7 @@ export function MachineFleetView({
   role,
   machines,
   onAddMachine,
+  onUpdateMachinePhoto,
   onUpdateDivision,
   onRecordTelemetry,
   onOpenReportModal,
@@ -63,6 +75,8 @@ export function MachineFleetView({
   const [groupByDivision, setGroupByDivision] = useState<boolean>(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [qrMachine, setQrMachine] = useState<Machine | null>(null);
+  const [editingPhotoMachine, setEditingPhotoMachine] = useState<Machine | null>(null);
+  const [editingNewPhoto, setEditingNewPhoto] = useState(false);
   const [downloadingQr, setDownloadingQr] = useState(false);
   const [printingBatch, setPrintingBatch] = useState(false);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
@@ -75,6 +89,7 @@ export function MachineFleetView({
   const [division, setDivision] = useState<string>(DEFAULT_DIVISIONS[0]);
   const [category, setCategory] = useState('CNC Machining');
   const [location, setLocation] = useState('Lini A - Bay 02');
+  const [newImageUrl, setNewImageUrl] = useState<string>(MACHINE_PHOTO_PRESETS[0].url);
   const [serviceIntervalDays, setServiceIntervalDays] = useState(30);
   const [nextServiceDate, setNextServiceDate] = useState(
     new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
@@ -153,10 +168,12 @@ export function MachineFleetView({
       location,
       serviceIntervalDays,
       nextServiceDate,
+      imageUrl: newImageUrl,
     });
     setCode('');
     setBarcode('');
     setName('');
+    setNewImageUrl(MACHINE_PHOTO_PRESETS[0].url);
     setShowAddModal(false);
   };
 
@@ -192,7 +209,7 @@ export function MachineFleetView({
               <Cpu className="w-12 h-12" />
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent flex items-end justify-between p-4">
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent flex items-end justify-between p-4 pointer-events-none">
             <div>
               <p className="font-mono text-xs text-slate-200">
                 {machine.code} · {machine.barcode}
@@ -203,6 +220,17 @@ export function MachineFleetView({
               {machine.healthScore}% Health
             </span>
           </div>
+          {canUpdateSensor && (
+            <button
+              type="button"
+              onClick={() => setEditingPhotoMachine(machine)}
+              aria-label={`Edit foto ${machine.name}`}
+              className="absolute top-3 right-3 z-10 min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-slate-950/90 text-white text-xs font-medium backdrop-blur-xs border border-white/15 transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>{machine.imageUrl ? 'Edit Foto' : 'Tambah Foto'}</span>
+            </button>
+          )}
         </div>
 
         <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
@@ -707,6 +735,44 @@ export function MachineFleetView({
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Foto Unit Mesin (Opsional — Dapat Diedit / Crop)
+                </label>
+                <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
+                  <div className="w-20 h-14 rounded-md overflow-hidden bg-slate-200 dark:bg-slate-700 shrink-0 flex items-center justify-center">
+                    {newImageUrl ? (
+                      <img
+                        src={newImageUrl}
+                        alt="Pratinjau foto mesin baru"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Cpu className="w-6 h-6 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingNewPhoto(true)}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{newImageUrl ? 'Ubah / Edit Foto' : 'Pilih Foto'}</span>
+                    </button>
+                    {newImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewImageUrl('')}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-xs font-medium text-slate-600 dark:text-slate-300"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-3">
                 <button
                   type="button"
@@ -726,6 +792,37 @@ export function MachineFleetView({
           </div>
         </div>
       )}
+
+      {/* Photo Editor for Existing Machine */}
+      <PhotoEditorModal
+        isOpen={Boolean(editingPhotoMachine)}
+        title={editingPhotoMachine ? `Edit Foto — ${editingPhotoMachine.name}` : 'Edit Foto Mesin'}
+        subtitle={editingPhotoMachine ? `${editingPhotoMachine.code} · ${editingPhotoMachine.division || 'Divisi Umum'}` : undefined}
+        initialUrl={editingPhotoMachine?.imageUrl || ''}
+        presets={MACHINE_PHOTO_PRESETS}
+        allowUrlInput
+        allowRemove
+        onClose={() => setEditingPhotoMachine(null)}
+        onSave={async (nextUrl) => {
+          if (!editingPhotoMachine) return;
+          await onUpdateMachinePhoto(editingPhotoMachine.id, nextUrl);
+        }}
+      />
+
+      {/* Photo Editor for Add New Machine */}
+      <PhotoEditorModal
+        isOpen={editingNewPhoto}
+        title="Pilih & Edit Foto Mesin Baru"
+        subtitle="Ambil foto dari kamera, unggah file, atau pilih galeri mesin pabrik"
+        initialUrl={newImageUrl}
+        presets={MACHINE_PHOTO_PRESETS}
+        allowUrlInput
+        allowRemove
+        onClose={() => setEditingNewPhoto(false)}
+        onSave={(nextUrl) => {
+          setNewImageUrl(nextUrl);
+        }}
+      />
 
       {/* Offscreen QR containers used for batch A4 PDF printing */}
       <div className="fixed -left-[9999px] top-0 pointer-events-none opacity-0" aria-hidden="true">

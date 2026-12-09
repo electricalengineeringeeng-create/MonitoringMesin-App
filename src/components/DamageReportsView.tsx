@@ -5,12 +5,14 @@ import {
   KeyRound,
   Lock,
   Package,
+  Pencil,
   Plus,
   ShieldAlert,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
+import { PhotoEditorModal } from './PhotoEditorModal';
 import {
   DEFAULT_DIVISIONS,
   type DamageReport,
@@ -56,6 +58,7 @@ interface DamageReportsViewProps {
       consumedPart?: { part: SparePart; quantity: number };
     }
   ) => Promise<void>;
+  onUpdateReportPhoto: (reportId: string, machineId: string, photoDataUrl: string) => Promise<void>;
   onDeleteReport: (reportId: string) => Promise<void>;
 }
 
@@ -87,9 +90,12 @@ export function DamageReportsView({
   onBumpE2eeRevision,
   onSubmitReport,
   onUpdateStatus,
+  onUpdateReportPhoto,
   onDeleteReport,
 }: DamageReportsViewProps) {
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCreatePhotoEditor, setShowCreatePhotoEditor] = useState(false);
+  const [editingReportPhoto, setEditingReportPhoto] = useState<DamageReport | null>(null);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [passInput, setPassInput] = useState(e2eePassphrase);
   const [selectedDivKey, setSelectedDivKey] = useState<string>('__global__');
@@ -138,6 +144,7 @@ export function DamageReportsView({
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setCompressing(true);
     try {
@@ -284,13 +291,16 @@ export function DamageReportsView({
           {reports.map((report) => {
             const sev = SEVERITY_LABEL[report.severity];
             const isLocked = report.status === 'closed' && role !== 'admin';
+            const canEditReportPhoto =
+              !isLocked &&
+              (canHandleReports || (report.reporterId === userProfile.uid && report.status === 'open'));
             return (
               <div
                 key={report.id}
                 className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:flex-row gap-5"
               >
-                {report.photoDataUrl && (
-                  <div className="w-full lg:w-52 h-40 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shrink-0">
+                {report.photoDataUrl ? (
+                  <div className="w-full lg:w-52 h-40 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shrink-0 relative">
                     <img
                       src={report.photoDataUrl}
                       alt={`Foto kerusakan ${report.machineName}`}
@@ -299,7 +309,28 @@ export function DamageReportsView({
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
+                    {canEditReportPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingReportPhoto(report)}
+                        className="absolute top-2 right-2 min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-950/75 hover:bg-slate-950/90 text-white text-xs font-medium backdrop-blur-xs border border-white/15 transition-colors"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit Foto</span>
+                      </button>
+                    )}
                   </div>
+                ) : (
+                  canEditReportPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingReportPhoto(report)}
+                      className="w-full lg:w-44 h-32 lg:h-auto min-h-[120px] rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col items-center justify-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 shrink-0 transition-colors"
+                    >
+                      <Camera className="w-5 h-5" />
+                      <span>Tambah Foto</span>
+                    </button>
+                  )
                 )}
 
                 <div className="flex-1 min-w-0 flex flex-col justify-between space-y-3">
@@ -496,29 +527,59 @@ export function DamageReportsView({
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Foto Kerusakan (Kamera / Galeri — Unggah ke Storage / Kompresi Otomatis)
                 </label>
-                <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 cursor-pointer text-xs text-slate-600 dark:text-slate-300">
-                  <Camera className="w-4 h-4" />
-                  <span>
-                    {compressing
-                      ? 'Mengompresi gambar...'
-                      : photoDataUrl
-                        ? 'Foto siap diunggah (klik untuk ganti)'
-                        : 'Ambil atau pilih foto kerusakan'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={handlePhotoChange}
-                    className="hidden"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex-1 min-w-[200px] flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 cursor-pointer text-xs text-slate-600 dark:text-slate-300">
+                    <Camera className="w-4 h-4" />
+                    <span>
+                      {compressing
+                        ? 'Mengompresi gambar...'
+                        : photoDataUrl
+                          ? 'Foto siap (klik untuk ganti)'
+                          : 'Ambil atau pilih foto kerusakan'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handlePhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePhotoEditor(true)}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{photoDataUrl ? 'Edit / Crop' : 'Buka Editor'}</span>
+                  </button>
+                </div>
                 {photoDataUrl && (
-                  <img
-                    src={photoDataUrl}
-                    alt="Pratinjau foto kerusakan"
-                    className="mt-2 h-32 w-full object-cover rounded-lg border border-slate-200 dark:border-slate-800"
-                  />
+                  <div className="relative mt-2">
+                    <img
+                      src={photoDataUrl}
+                      alt="Pratinjau foto kerusakan"
+                      className="h-36 w-full object-cover rounded-lg border border-slate-200 dark:border-slate-800"
+                    />
+                    <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePhotoEditor(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-950/75 hover:bg-slate-950/90 text-white text-xs font-medium"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoDataUrl(undefined)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-600/85 hover:bg-red-700 text-white text-xs font-medium"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -716,6 +777,35 @@ export function DamageReportsView({
           </div>
         </div>
       )}
+
+      {/* Photo Editor for Existing Damage Report */}
+      <PhotoEditorModal
+        isOpen={Boolean(editingReportPhoto)}
+        title={editingReportPhoto ? `Edit Foto Laporan — ${editingReportPhoto.machineCode}` : 'Edit Foto Laporan'}
+        subtitle={editingReportPhoto?.title}
+        initialUrl={editingReportPhoto?.photoDataUrl || ''}
+        allowUrlInput
+        allowRemove
+        onClose={() => setEditingReportPhoto(null)}
+        onSave={async (nextUrl) => {
+          if (!editingReportPhoto) return;
+          await onUpdateReportPhoto(editingReportPhoto.id, editingReportPhoto.machineId, nextUrl);
+        }}
+      />
+
+      {/* Photo Editor for New Damage Report */}
+      <PhotoEditorModal
+        isOpen={showCreatePhotoEditor}
+        title="Edit Foto Laporan Kerusakan"
+        subtitle="Ambil foto kamera, pilih file, putar, crop, atau atur kecerahan gambar"
+        initialUrl={photoDataUrl || ''}
+        allowUrlInput={false}
+        allowRemove
+        onClose={() => setShowCreatePhotoEditor(false)}
+        onSave={(nextUrl) => {
+          setPhotoDataUrl(nextUrl || undefined);
+        }}
+      />
     </div>
   );
 }

@@ -28,6 +28,7 @@ import {
   handleFirestoreError,
   OperationType,
   uploadDamagePhotoToStorage,
+  uploadPhotoToStorage,
 } from '../firebase';
 import {
   type AuditLog,
@@ -36,6 +37,7 @@ import {
   FIELD_LIMITS,
   formatIdSafe,
   type Machine,
+  MACHINE_PHOTO_PRESETS,
   type MachineStatus,
   type MaintenanceType,
   type ReportSeverity,
@@ -55,12 +57,7 @@ import {
 } from '../utils/crypto';
 import { triggerEmergencyPush } from '../utils/notifications';
 
-const MACHINE_PHOTOS = [
-  '/src/assets/images/cnc_milling_machine_1796777229701.jpg',
-  '/src/assets/images/hydraulic_press_unit_1796777230637.jpg',
-  '/src/assets/images/turbine_compressor_unit_1796777229670.jpg',
-  '/src/assets/images/industrial_robot_arm_1796777230179.jpg',
-];
+const MACHINE_PHOTOS = MACHINE_PHOTO_PRESETS.map((p) => p.url);
 
 export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
   const [authReady, setAuthReady] = useState(false);
@@ -779,6 +776,7 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
       location: string;
       serviceIntervalDays: number;
       nextServiceDate: string;
+      imageUrl?: string;
     }) => {
       if (!authUser) return;
       setActionError(null);
@@ -796,6 +794,19 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
       }
       const path = `machines/${id}`;
       try {
+        let resolvedImageUrl =
+          payload.imageUrl !== undefined
+            ? payload.imageUrl
+            : MACHINE_PHOTOS[machines.length % MACHINE_PHOTOS.length];
+        if (resolvedImageUrl.startsWith('data:image/')) {
+          resolvedImageUrl = await uploadPhotoToStorage(
+            'machine-photos',
+            id,
+            authUser.uid,
+            resolvedImageUrl
+          );
+        }
+
         await setDoc(doc(db, 'machines', id), {
           code: id,
           barcode: safeBarcode,
@@ -803,7 +814,7 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
           division: safeDivision,
           category: safeCategory,
           location: safeLocation,
-          imageUrl: MACHINE_PHOTOS[machines.length % MACHINE_PHOTOS.length],
+          imageUrl: resolvedImageUrl.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX),
           status: 'operational',
           healthScore: 98,
           temperature: 44.0,
@@ -829,6 +840,37 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
       }
     },
     [authUser, machines.length, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updateMachinePhoto = useCallback(
+    async (machineId: string, nextImageUrl: string) => {
+      if (!authUser) return;
+      setActionError(null);
+      try {
+        let resolvedUrl = nextImageUrl.trim();
+        if (resolvedUrl.startsWith('data:image/')) {
+          resolvedUrl = await uploadPhotoToStorage(
+            'machine-photos',
+            machineId,
+            authUser.uid,
+            resolvedUrl
+          );
+        }
+        await updateDoc(doc(db, 'machines', machineId), {
+          imageUrl: resolvedUrl.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX),
+          updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(
+          'UPDATE_MACHINE_PHOTO',
+          'machines',
+          machineId,
+          resolvedUrl ? `Memperbarui foto unit mesin ${machineId}` : `Menghapus foto unit mesin ${machineId}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `machines/${machineId}`);
+      }
+    },
+    [authUser, writeAuditLog, reportFirestoreFailure]
   );
 
   const updateMachineDivision = useCallback(
@@ -1042,6 +1084,34 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
           'damageReports',
           reportId,
           `Status laporan ${reportId} diubah ke ${status}${partSummary ? ` · Pemakaian part: ${partSummary}` : ''}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `damageReports/${reportId}`);
+      }
+    },
+    [authUser, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updateReportPhoto = useCallback(
+    async (reportId: string, machineId: string, nextPhotoDataUrl: string) => {
+      if (!authUser) return;
+      setActionError(null);
+      try {
+        let resolvedUrl = nextPhotoDataUrl.trim();
+        if (resolvedUrl.startsWith('data:image/')) {
+          resolvedUrl = await uploadDamagePhotoToStorage(machineId, authUser.uid, resolvedUrl);
+        }
+        await updateDoc(doc(db, 'damageReports', reportId), {
+          photoDataUrl: resolvedUrl.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX),
+          updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(
+          'UPDATE_REPORT_PHOTO',
+          'damageReports',
+          reportId,
+          resolvedUrl
+            ? `Memperbarui foto bukti laporan kerusakan ${reportId}`
+            : `Menghapus foto bukti laporan kerusakan ${reportId}`
         );
       } catch (err) {
         reportFirestoreFailure(err, OperationType.UPDATE, `damageReports/${reportId}`);
@@ -1288,10 +1358,12 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     logout,
     seedInitialFacilityData,
     addMachine,
+    updateMachinePhoto,
     updateMachineDivision,
     recordIoTSnapshot,
     submitDamageReport,
     updateReportStatus,
+    updateReportPhoto,
     addServiceSchedule,
     updateScheduleStatus,
     addSparePart,
