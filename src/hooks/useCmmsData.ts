@@ -117,6 +117,76 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     return [...liveTelemetryLogs, ...extraTelemetryLogs.filter((l) => !seen.has(l.id))];
   }, [liveTelemetryLogs, extraTelemetryLogs]);
 
+  const loadOrCreateUserProfile = useCallback(async (firebaseUser: User) => {
+    setLoadingProfile(true);
+    setAuthError(null);
+    try {
+      const userRef = doc(db, 'users', firebaseUser.uid);
+      const snap = await getDoc(userRef);
+      const isBootstrap =
+        firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
+        firebaseUser.emailVerified;
+
+      if (!snap.exists()) {
+        const initialRole: UserRole = isBootstrap ? 'admin' : 'operator';
+        const newProfile = {
+          uid: firebaseUser.uid,
+          displayName: (firebaseUser.displayName || 'Pengguna Baru').slice(0, 100),
+          role: initialRole,
+          department: isBootstrap ? 'Engineering & Manajemen' : 'Operasi Lantai Produksi',
+          isActive: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(userRef, newProfile);
+
+        await setDoc(doc(db, 'users', firebaseUser.uid, 'private', 'info'), {
+          uid: firebaseUser.uid,
+          email: (firebaseUser.email || 'user@plant.local').slice(0, 160),
+          updatedAt: serverTimestamp(),
+        });
+
+        setUserProfile({
+          uid: firebaseUser.uid,
+          displayName: newProfile.displayName,
+          role: initialRole,
+          department: newProfile.department,
+          isActive: true,
+          email: firebaseUser.email || undefined,
+        });
+      } else {
+        const data = snap.data() as UserProfile;
+        let privateEmail = firebaseUser.email || undefined;
+        try {
+          const privSnap = await getDoc(doc(db, 'users', firebaseUser.uid, 'private', 'info'));
+          if (privSnap.exists()) {
+            privateEmail = (privSnap.data() as { email?: string }).email || privateEmail;
+          }
+        } catch {
+          // Optional private info lookup
+        }
+        setUserProfile({ ...data, uid: firebaseUser.uid, email: privateEmail });
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Gagal memuat profil pengguna.';
+      const lower = raw.toLowerCase();
+      if (lower.includes('permission') || lower.includes('insufficient')) {
+        setAuthError(
+          'Akses Firestore ditolak (Missing or insufficient permissions). Pastikan isi file firestore.rules sudah dipublikasikan di Firebase Console (monitoringmesin-kmil -> Firestore Database -> Rules -> Publish).'
+        );
+      } else if (lower.includes('app check') || lower.includes('app-check')) {
+        setAuthError(
+          'Firebase App Check aktif pada Firestore proyek monitoringmesin-kmil. Buka Firebase Console -> App Check -> APIs -> Cloud Firestore lalu klik Unenforce (atau isi VITE_FIREBASE_RECAPTCHA_SITE_KEY).'
+        );
+      } else {
+        setAuthError(raw);
+      }
+    } finally {
+      setLoadingProfile(false);
+      setAuthReady(true);
+    }
+  }, []);
+
   // 1. Auth & Bootstrap Profile Gate
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -129,64 +199,11 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
         return;
       }
 
-      setLoadingProfile(true);
-      try {
-        const userRef = doc(db, 'users', firebaseUser.uid);
-        const snap = await getDoc(userRef);
-        const isBootstrap =
-          firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
-          firebaseUser.emailVerified;
-
-        if (!snap.exists()) {
-          const initialRole: UserRole = isBootstrap ? 'admin' : 'operator';
-          const newProfile = {
-            uid: firebaseUser.uid,
-            displayName: (firebaseUser.displayName || 'Pengguna Baru').slice(0, 100),
-            role: initialRole,
-            department: isBootstrap ? 'Engineering & Manajemen' : 'Operasi Lantai Produksi',
-            isActive: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          await setDoc(userRef, newProfile);
-
-          await setDoc(doc(db, 'users', firebaseUser.uid, 'private', 'info'), {
-            uid: firebaseUser.uid,
-            email: (firebaseUser.email || 'user@plant.local').slice(0, 160),
-            updatedAt: serverTimestamp(),
-          });
-
-          setUserProfile({
-            uid: firebaseUser.uid,
-            displayName: newProfile.displayName,
-            role: initialRole,
-            department: newProfile.department,
-            isActive: true,
-            email: firebaseUser.email || undefined,
-          });
-        } else {
-          const data = snap.data() as UserProfile;
-          let privateEmail = firebaseUser.email || undefined;
-          try {
-            const privSnap = await getDoc(doc(db, 'users', firebaseUser.uid, 'private', 'info'));
-            if (privSnap.exists()) {
-              privateEmail = (privSnap.data() as { email?: string }).email || privateEmail;
-            }
-          } catch {
-            // Optional private info lookup
-          }
-          setUserProfile({ ...data, uid: firebaseUser.uid, email: privateEmail });
-        }
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Gagal memuat profil pengguna.');
-      } finally {
-        setLoadingProfile(false);
-        setAuthReady(true);
-      }
+      await loadOrCreateUserProfile(firebaseUser);
     });
 
     return () => unsub();
-  }, []);
+  }, [loadOrCreateUserProfile]);
 
   const authUid = authUser?.uid;
   const profileUid = userProfile?.uid;
@@ -441,20 +458,56 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
 
   const loginWithGoogle = useCallback(async () => {
     setAuthError(null);
+    if (auth.currentUser && !userProfileRef.current) {
+      await loadOrCreateUserProfile(auth.currentUser);
+      return;
+    }
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user && !userProfileRef.current) {
+        await loadOrCreateUserProfile(cred.user);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login Google dibatalkan atau gagal.';
+      const lower = msg.toLowerCase();
       if (msg.includes('auth/unauthorized-domain')) {
         const host = typeof window !== 'undefined' ? window.location.hostname : '';
         setAuthError(
-          `Domain "${host}" belum diizinkan di Firebase Console. Buka Firebase Console (monitoringmesin-app) -> Authentication -> Settings -> Authorized domains -> Add domain, lalu masukkan: ${host}`
+          `Domain "${host}" belum diizinkan di Firebase Console. Buka Firebase Console (monitoringmesin-kmil) -> Authentication -> Settings -> Authorized domains -> Add domain, lalu masukkan: ${host}`
+        );
+      } else if (msg.includes('auth/configuration-not-found')) {
+        setAuthError(
+          'Firebase Authentication belum diaktifkan pada proyek "monitoringmesin-kmil". Buka Firebase Console -> Authentication -> klik Get started -> pilih Google -> aktifkan Enable lalu Save.'
+        );
+      } else if (
+        msg.includes('auth/firebase-app-check-token-is-invalid') ||
+        lower.includes('app check')
+      ) {
+        setAuthError(
+          'Firebase App Check sedang di-Enforce pada proyek "monitoringmesin-kmil" tanpa token klien. Buka Firebase Console -> App Check -> APIs -> Authentication (dan Cloud Firestore) lalu ubah ke Unenforce, atau tambahkan VITE_FIREBASE_RECAPTCHA_SITE_KEY.'
+        );
+      } else if (msg.includes('auth/operation-not-allowed')) {
+        setAuthError(
+          'Login Google belum diaktifkan pada proyek "monitoringmesin-kmil". Buka Firebase Console -> Authentication -> Sign-in method -> Google -> aktifkan Enable lalu Save.'
+        );
+      } else if (msg.includes('auth/popup-blocked')) {
+        setAuthError(
+          'Pop-up login Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu klik Masuk kembali.'
+        );
+      } else if (
+        msg.includes('auth/popup-closed-by-user') ||
+        msg.includes('auth/cancelled-popup-request')
+      ) {
+        setAuthError('Jendela login Google ditutup sebelum proses selesai. Silakan coba lagi.');
+      } else if (msg.includes('auth/network-request-failed')) {
+        setAuthError(
+          'Koneksi jaringan gagal saat menghubungi Firebase Authentication. Periksa internet Anda lalu coba lagi.'
         );
       } else {
         setAuthError(msg);
       }
     }
-  }, []);
+  }, [loadOrCreateUserProfile]);
 
   const logout = useCallback(async () => {
     await signOut(auth);

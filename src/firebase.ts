@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   doc,
@@ -13,29 +14,35 @@ import { getDownloadURL, getStorage, ref, uploadString } from 'firebase/storage'
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'electricalengineering.eeng@gmail.com';
 
-const firebaseConfig: {
-  apiKey: string;
-  authDomain: string;
-  projectId: string;
-  storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
-  firestoreDatabaseId?: string;
-} = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAASRRNu_s6IN0JYJMloGat2Ir0ZtNEJ4Q',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'monitoringmesin-app.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'monitoringmesin-app',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'monitoringmesin-app.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '735863991498',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:735863991498:web:ab811e88a49f2f4d519833',
-  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || undefined,
+const firebaseConfig = {
+  apiKey: 'AIzaSyBRjSsTOkhbrwpag_0tUC3FRQ7vwsrcyNc',
+  authDomain: 'monitoringmesin-kmil.firebaseapp.com',
+  projectId: 'monitoringmesin-kmil',
+  storageBucket: 'monitoringmesin-kmil.firebasestorage.app',
+  messagingSenderId: '253918703347',
+  appId: '1:253918703347:web:c590519401b464412a1186',
 };
+
+const firestoreDatabaseId: string | undefined =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID || undefined;
 
 const app = initializeApp(firebaseConfig);
 
+const appCheckSiteKey = import.meta.env.VITE_FIREBASE_RECAPTCHA_SITE_KEY;
+if (typeof window !== 'undefined' && appCheckSiteKey) {
+  try {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (err) {
+    console.warn('App Check initialization skipped:', err);
+  }
+}
+
 function createFirestoreInstance(): Firestore {
   try {
-    return firebaseConfig.firestoreDatabaseId
+    return firestoreDatabaseId
       ? initializeFirestore(
           app,
           {
@@ -43,7 +50,7 @@ function createFirestoreInstance(): Firestore {
               tabManager: persistentMultipleTabManager(),
             }),
           },
-          firebaseConfig.firestoreDatabaseId
+          firestoreDatabaseId
         )
       : initializeFirestore(app, {
           localCache: persistentLocalCache({
@@ -51,8 +58,8 @@ function createFirestoreInstance(): Firestore {
           }),
         });
   } catch {
-    return firebaseConfig.firestoreDatabaseId
-      ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    return firestoreDatabaseId
+      ? getFirestore(app, firestoreDatabaseId)
       : getFirestore(app);
   }
 }
@@ -126,8 +133,6 @@ export async function testConnection(): Promise<boolean> {
     return false;
   }
 }
-
-testConnection();
 
 export async function uploadDamagePhotoToStorage(
   machineId: string,
