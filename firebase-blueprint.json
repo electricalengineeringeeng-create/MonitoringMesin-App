@@ -172,6 +172,96 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "actorName", "actorRole", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    },
+    "MachineHistory": {
+      "title": "MachineHistory",
+      "description": "Editable maintenance, parts replacement, calibration, and downtime history entry per machine.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineCode": { "type": "string", "maxLength": 32 },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "eventDate": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["preventive", "corrective", "parts_replacement", "calibration", "inspection"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "notes": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "technicianName": { "type": "string", "maxLength": 120 },
+        "downtimeMinutes": { "type": "number" },
+        "partsUsed": { "type": "string", "maxLength": 300 },
+        "costIdr": { "type": "number" },
+        "photoDataUrl": { "type": "string", "maxLength": 280000 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineCode", "machineName", "eventDate", "category", "title", "notes", "technicianName", "downtimeMinutes", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "LotoRecord": {
+      "title": "LotoRecord",
+      "description": "Digital Lockout/Tagout safety isolation record for machine maintenance.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineCode": { "type": "string", "maxLength": 32 },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "tagNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "isolationPoint": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "hazardType": { "type": "string", "enum": ["electrical", "hydraulic", "mechanical", "pneumatic", "thermal"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["active", "released"] },
+        "lockedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lockedByName": { "type": "string", "maxLength": 120 },
+        "releasedByUid": { "type": "string", "maxLength": 128 },
+        "releasedByName": { "type": "string", "maxLength": 120 },
+        "releaseNotes": { "type": "string", "maxLength": 400 },
+        "photoDataUrl": { "type": "string", "maxLength": 280000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineCode", "machineName", "tagNumber", "isolationPoint", "hazardType", "reason", "status", "lockedByUid", "lockedByName", "createdAt", "updatedAt"]
+    },
+    "ShiftHandover": {
+      "title": "ShiftHandover",
+      "description": "Operational shift handover logbook across production shifts.",
+      "type": "object",
+      "properties": {
+        "shiftDate": { "type": "string", "maxLength": 20 },
+        "shiftName": { "type": "string", "enum": ["Shift 1 (Pagi)", "Shift 2 (Siang)", "Shift 3 (Malam)"] },
+        "division": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "outgoingUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "outgoingName": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 2000 },
+        "openIssues": { "type": "string", "maxLength": 1000 },
+        "nextShiftAction": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "acknowledged"] },
+        "acknowledgedByUid": { "type": "string", "maxLength": 128 },
+        "acknowledgedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shiftDate", "shiftName", "division", "outgoingUid", "outgoingName", "summary", "openIssues", "nextShiftAction", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseRequest": {
+      "title": "PurchaseRequest",
+      "description": "Spare parts restock purchase request workflow.",
+      "type": "object",
+      "properties": {
+        "partId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partNumber": { "type": "string", "maxLength": 40 },
+        "partName": { "type": "string", "maxLength": 120 },
+        "requestedQty": { "type": "number" },
+        "estimatedUnitPrice": { "type": "number" },
+        "urgency": { "type": "string", "enum": ["normal", "urgent"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "ordered", "received", "rejected"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "requestedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partId", "partNumber", "partName", "requestedQty", "estimatedUnitPrice", "urgency", "status", "requestedByUid", "requestedByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -210,6 +300,22 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable audit log for operational and RBAC accountability."
+    },
+    "/machineHistories/{historyId}": {
+      "schema": { "$ref": "#/entities/MachineHistory" },
+      "description": "Editable maintenance, repair, and parts replacement timeline per machine."
+    },
+    "/lotoRecords/{lotoId}": {
+      "schema": { "$ref": "#/entities/LotoRecord" },
+      "description": "Digital Lockout/Tagout safety records linked to machines."
+    },
+    "/shiftHandovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/ShiftHandover" },
+      "description": "Operational shift handover logbook entries."
+    },
+    "/purchaseRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PurchaseRequest" },
+      "description": "Spare part purchase requests for restocking low inventory."
     }
   }
 }

@@ -749,3 +749,193 @@ export async function exportMachineHistoryToExcel(params: {
   XLSX.writeFile(wb, `MonitoringMesin-Histori-${safeSlug}-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
+export interface ManagerExecutiveExportPayload {
+  scopeLabel: string;
+  oeePercent: number;
+  mttrMinutes: number;
+  mtbfHours: number;
+  totalMaintCostIdr: number;
+  totalDowntimeLossIdr: number;
+  monthlyEnergyCostIdr: number;
+  deadStockCapitalIdr: number;
+  badActors: Array<{
+    code: string;
+    name: string;
+    division: string;
+    incidents: number;
+    downtimeMinutes: number;
+    maintCostIdr: number;
+    downtimeLossIdr: number;
+  }>;
+  predictiveRows: Array<{
+    code: string;
+    name: string;
+    riskScore: number;
+    trendLabel: string;
+    tempNow: number;
+    vibNow: number;
+    estDaysToThreshold: string;
+  }>;
+  technicianRows: Array<{
+    name: string;
+    resolvedCount: number;
+    avgMttrMinutes: number;
+    slaPercent: number;
+  }>;
+  partTurnoverRows: Array<{
+    partNumber: string;
+    name: string;
+    stock: number;
+    usageCount: number;
+    classification: string;
+    capitalIdr: number;
+  }>;
+}
+
+export async function exportManagerExecutivePDF(
+  payload: ManagerExecutiveExportPayload
+): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const today = new Date().toISOString().slice(0, 10);
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 297, 26, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(15);
+  doc.text(`MonitoringMesin — Laporan Analitik Eksekutif Manager (${payload.scopeLabel})`, 14, 12);
+  doc.setFontSize(9.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    `Dicetak: ${new Date().toLocaleString('id-ID')} | OEE: ${payload.oeePercent}% | MTTR: ${payload.mttrMinutes} mnt | MTBF: ${payload.mtbfHours} jam`,
+    14,
+    20
+  );
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(11.5);
+  doc.text('1. Ringkasan Finansial & Reliabilitas Eksekutif', 14, 34);
+
+  autoTable(doc, {
+    startY: 37,
+    head: [['Indikator Eksekutif', 'Nilai', 'Indikator Operasional & Gudang', 'Nilai']],
+    body: [
+      [
+        'Total Biaya Perawatan (TCO)',
+        `Rp ${payload.totalMaintCostIdr.toLocaleString('id-ID')}`,
+        'OEE / MTTR / MTBF',
+        `${payload.oeePercent}% · ${payload.mttrMinutes} mnt · ${payload.mtbfHours} jam`,
+      ],
+      [
+        'Estimasi Kerugian Downtime',
+        `Rp ${payload.totalDowntimeLossIdr.toLocaleString('id-ID')}`,
+        'Estimasi Biaya Listrik / Bulan',
+        `Rp ${payload.monthlyEnergyCostIdr.toLocaleString('id-ID')}`,
+      ],
+      [
+        'Total Dampak Biaya (TCO + Downtime)',
+        `Rp ${(payload.totalMaintCostIdr + payload.totalDowntimeLossIdr).toLocaleString('id-ID')}`,
+        'Modal Dead Stock Suku Cadang',
+        `Rp ${payload.deadStockCapitalIdr.toLocaleString('id-ID')}`,
+      ],
+    ],
+    styles: { fontSize: 8.5, cellPadding: 3 },
+    headStyles: { fillColor: [79, 70, 229] },
+  });
+
+  const y1 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 75;
+  doc.setFontSize(11.5);
+  doc.text('2. Top Bad Actors (Biaya & Kerugian Downtime Tertinggi)', 14, y1 + 9);
+  autoTable(doc, {
+    startY: y1 + 12,
+    head: [['Kode', 'Mesin', 'Divisi', 'Insiden', 'Downtime', 'Biaya Servis', 'Kerugian Downtime']],
+    body:
+      payload.badActors.length > 0
+        ? payload.badActors.map((b) => [
+            b.code,
+            b.name,
+            b.division,
+            `${b.incidents}`,
+            `${b.downtimeMinutes} mnt`,
+            `Rp ${b.maintCostIdr.toLocaleString('id-ID')}`,
+            `Rp ${b.downtimeLossIdr.toLocaleString('id-ID')}`,
+          ])
+        : [['-', 'Tidak ada data insiden/biaya', '-', '-', '-', '-', '-']],
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [185, 28, 28] },
+  });
+
+  doc.addPage();
+  doc.setFontSize(11.5);
+  doc.text('3. Prediksi Kerusakan (Predictive Maintenance) & Kinerja Teknisi', 14, 16);
+  autoTable(doc, {
+    startY: 20,
+    head: [['Kode', 'Mesin', 'Skor Risiko', 'Tren Sensor', 'Suhu / Vibrasi', 'Est. Batas Kritis']],
+    body:
+      payload.predictiveRows.length > 0
+        ? payload.predictiveRows.map((p) => [
+            p.code,
+            p.name,
+            `${p.riskScore}%`,
+            p.trendLabel,
+            `${p.tempNow.toFixed(1)} °C · ${p.vibNow.toFixed(2)} mm/s`,
+            p.estDaysToThreshold,
+          ])
+        : [['-', 'Belum ada data mesin', '-', '-', '-', '-']],
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [15, 118, 110] },
+  });
+
+  const y2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90;
+  doc.setFontSize(11.5);
+  doc.text('4. Kinerja Tim Teknisi (SLA) & Perputaran Suku Cadang', 14, y2 + 9);
+  autoTable(doc, {
+    startY: y2 + 12,
+    head: [['Teknisi / PIC', 'Tiket Selesai', 'Rata-Rata MTTR', 'SLA <= 4 Jam']],
+    body:
+      payload.technicianRows.length > 0
+        ? payload.technicianRows.map((t) => [
+            t.name,
+            `${t.resolvedCount}`,
+            `${t.avgMttrMinutes} mnt`,
+            `${t.slaPercent}%`,
+          ])
+        : [['-', 'Belum ada data penyelesaian tiket teknisi', '-', '-']],
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [30, 41, 59] },
+  });
+
+  doc.save(`MonitoringMesin-Eksekutif-Manager-${today}.pdf`);
+}
+
+export async function exportManagerExecutiveExcel(
+  payload: ManagerExecutiveExportPayload
+): Promise<void> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+
+  const summaryRows = [
+    { Metrik: 'Cakupan Divisi', Nilai: payload.scopeLabel },
+    { Metrik: 'OEE Armada (%)', Nilai: payload.oeePercent },
+    { Metrik: 'MTTR (Menit)', Nilai: payload.mttrMinutes },
+    { Metrik: 'MTBF (Jam)', Nilai: payload.mtbfHours },
+    { Metrik: 'Total Biaya Perawatan (Rp)', Nilai: payload.totalMaintCostIdr },
+    { Metrik: 'Kerugian Downtime (Rp)', Nilai: payload.totalDowntimeLossIdr },
+    { Metrik: 'Estimasi Listrik Bulanan (Rp)', Nilai: payload.monthlyEnergyCostIdr },
+    { Metrik: 'Modal Dead Stock (Rp)', Nilai: payload.deadStockCapitalIdr },
+  ];
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Ringkasan Eksekutif');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payload.badActors), 'Bad Actors & Biaya');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payload.predictiveRows), 'Prediksi Risiko');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payload.technicianRows), 'Kinerja Teknisi');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payload.partTurnoverRows), 'Perputaran Spare Part');
+
+  XLSX.writeFile(wb, `MonitoringMesin-Eksekutif-Manager-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+

@@ -308,6 +308,74 @@ export interface AuditLog {
   createdAt?: unknown;
 }
 
+export type LotoStatus = 'active' | 'released';
+export type LotoHazardType = 'electrical' | 'hydraulic' | 'mechanical' | 'pneumatic' | 'thermal';
+
+export interface LotoRecord {
+  id: string;
+  machineId: string;
+  machineCode: string;
+  machineName: string;
+  tagNumber: string;
+  isolationPoint: string;
+  hazardType: LotoHazardType;
+  reason: string;
+  status: LotoStatus;
+  lockedByUid: string;
+  lockedByName: string;
+  releasedByUid?: string;
+  releasedByName?: string;
+  releaseNotes?: string;
+  photoDataUrl?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ShiftName = 'Shift 1 (Pagi)' | 'Shift 2 (Siang)' | 'Shift 3 (Malam)';
+export type ShiftHandoverStatus = 'open' | 'acknowledged';
+
+export interface ShiftHandover {
+  id: string;
+  shiftDate: string;
+  shiftName: ShiftName;
+  division: string;
+  outgoingUid: string;
+  outgoingName: string;
+  summary: string;
+  openIssues: string;
+  nextShiftAction: string;
+  status: ShiftHandoverStatus;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PurchaseRequestStatus = 'pending' | 'approved' | 'ordered' | 'received' | 'rejected';
+
+export interface PurchaseRequest {
+  id: string;
+  partId: string;
+  partNumber: string;
+  partName: string;
+  requestedQty: number;
+  estimatedUnitPrice: number;
+  urgency: 'normal' | 'urgent';
+  status: PurchaseRequestStatus;
+  notes?: string;
+  requestedByUid: string;
+  requestedByName: string;
+  approvedByName?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ManagerAnalyticsRates {
+  downtimeCostPerHourIdr: number;
+  electricityCostPerKwhIdr: number;
+  operatingHoursPerDay: number;
+}
+
 export const FIELD_LIMITS = {
   ID_PATTERN: /^[a-zA-Z0-9_-]+$/,
   DATE_KEY_PATTERN: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
@@ -327,3 +395,4 @@ export function formatIdSafe(input: string): string {
   const cleaned = input.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64);
   return cleaned.length > 0 ? cleaned : `id-${Date.now()}`;
 }
+

@@ -59,6 +59,20 @@ interface DamageReportsViewProps {
     }
   ) => Promise<void>;
   onUpdateReportPhoto: (reportId: string, machineId: string, photoDataUrl: string) => Promise<void>;
+  onUpdateReport: (
+    report: DamageReport,
+    updates: {
+      title?: string;
+      severity?: ReportSeverity;
+      description?: string;
+      status?: ReportStatus;
+      assignedTo?: string;
+      resolutionNote?: string;
+      partsUsedSummary?: string;
+      repairMinutes?: number;
+      photoDataUrl?: string;
+    }
+  ) => Promise<void>;
   onDeleteReport: (reportId: string) => Promise<void>;
 }
 
@@ -91,6 +105,7 @@ export function DamageReportsView({
   onSubmitReport,
   onUpdateStatus,
   onUpdateReportPhoto,
+  onUpdateReport,
   onDeleteReport,
 }: DamageReportsViewProps) {
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -118,6 +133,20 @@ export function DamageReportsView({
   const [partQty, setPartQty] = useState(1);
   const [resolutionNote, setResolutionNote] = useState('');
   const [resolving, setResolving] = useState(false);
+
+  // Full Edit Damage Report Modal
+  const [editingReport, setEditingReport] = useState<DamageReport | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editSeverity, setEditSeverity] = useState<ReportSeverity>('medium');
+  const [editDescription, setEditDescription] = useState('');
+  const [editStatus, setEditStatus] = useState<ReportStatus>('open');
+  const [editAssignedTo, setEditAssignedTo] = useState('');
+  const [editRepairMinutes, setEditRepairMinutes] = useState(0);
+  const [editPartsUsedSummary, setEditPartsUsedSummary] = useState('');
+  const [editResolutionNote, setEditResolutionNote] = useState('');
+  const [editPhotoUrl, setEditPhotoUrl] = useState('');
+  const [editingEditReportPhoto, setEditingEditReportPhoto] = useState(false);
+  const [savingReportEdit, setSavingReportEdit] = useState(false);
 
   const canHandleReports =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
@@ -209,6 +238,59 @@ export function DamageReportsView({
   const handleCloseModal = () => {
     setShowCreateModal(false);
     onClearPreselected();
+  };
+
+  const openEditReportModal = (report: DamageReport) => {
+    const rawNote = decryptedNotes[report.id] || '';
+    const isReadableNote =
+      rawNote.trim().length > 0 &&
+      !rawNote.startsWith('[Gagal mendekripsi') &&
+      !rawNote.startsWith('Mendekripsi payload');
+
+    setEditingReport(report);
+    setEditTitle(report.title);
+    setEditSeverity(report.severity);
+    setEditDescription(isReadableNote ? rawNote : '');
+    setEditStatus(report.status);
+    setEditAssignedTo(report.assignedTo || '');
+    setEditRepairMinutes(report.repairMinutes ?? 0);
+    setEditPartsUsedSummary(report.partsUsedSummary || '');
+    setEditResolutionNote(report.resolutionNote || '');
+    setEditPhotoUrl(report.photoDataUrl || '');
+  };
+
+  const handleSaveReportEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingReport) return;
+    const canEditContent =
+      role === 'admin' ||
+      role === 'manager' ||
+      (editingReport.reporterId === userProfile.uid && editingReport.status === 'open');
+    setSavingReportEdit(true);
+    try {
+      await onUpdateReport(editingReport, {
+        ...(canEditContent
+          ? {
+              title: editTitle,
+              severity: editSeverity,
+              description: editDescription.trim() ? editDescription : undefined,
+            }
+          : {}),
+        ...(canHandleReports
+          ? {
+              status: editStatus,
+              assignedTo: editAssignedTo,
+              resolutionNote: editResolutionNote,
+              partsUsedSummary: editPartsUsedSummary,
+              repairMinutes: editRepairMinutes,
+            }
+          : {}),
+        photoDataUrl: editPhotoUrl,
+      });
+      setEditingReport(null);
+    } finally {
+      setSavingReportEdit(false);
+    }
   };
 
   const openKeyDialog = () => {
@@ -388,46 +470,62 @@ export function DamageReportsView({
                     )}
                   </div>
 
-                  {canHandleReports && (
+                  {(canHandleReports || canEditReportPhoto) && (
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/70">
-                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                        {(['open', 'in_progress', 'resolved', 'closed'] as const).map((nextSt) => (
-                          <button
-                            key={nextSt}
-                            type="button"
-                            disabled={isLocked || report.status === nextSt}
-                            onClick={() => {
-                              if (nextSt === 'resolved') {
-                                setResolveTarget(report);
-                                setResolutionNote(report.resolutionNote || '');
-                                setRepairMinutes(report.repairMinutes || 45);
-                                setSelectedPartId('');
-                                setPartQty(1);
-                              } else {
-                                onUpdateStatus(report.id, nextSt, userProfile.displayName);
-                              }
-                            }}
-                            className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                              report.status === nextSt
-                                ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
-                                : 'border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-indigo-50/70 dark:hover:bg-slate-800 disabled:opacity-40'
-                            }`}
-                          >
-                            {STATUS_LABEL[nextSt]}
-                          </button>
-                        ))}
-                      </div>
-
-                      {role === 'admin' && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteReport(report.id)}
-                          className="min-h-[38px] inline-flex items-center justify-center sm:justify-start gap-1 text-xs text-red-600 dark:text-red-400 hover:underline"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Hapus
-                        </button>
+                      {canHandleReports ? (
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                          {(['open', 'in_progress', 'resolved', 'closed'] as const).map((nextSt) => (
+                            <button
+                              key={nextSt}
+                              type="button"
+                              disabled={isLocked || report.status === nextSt}
+                              onClick={() => {
+                                if (nextSt === 'resolved') {
+                                  setResolveTarget(report);
+                                  setResolutionNote(report.resolutionNote || '');
+                                  setRepairMinutes(report.repairMinutes || 45);
+                                  setSelectedPartId('');
+                                  setPartQty(1);
+                                } else {
+                                  onUpdateStatus(report.id, nextSt, userProfile.displayName);
+                                }
+                              }}
+                              className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                                report.status === nextSt
+                                  ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-xs'
+                                  : 'border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-indigo-50/70 dark:hover:bg-slate-800 disabled:opacity-40'
+                              }`}
+                            >
+                              {STATUS_LABEL[nextSt]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div />
                       )}
+
+                      <div className="flex items-center gap-3 self-end sm:self-auto">
+                        {canEditReportPhoto && (
+                          <button
+                            type="button"
+                            onClick={() => openEditReportModal(report)}
+                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-indigo-500" />
+                            Edit Laporan
+                          </button>
+                        )}
+                        {role === 'admin' && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteReport(report.id)}
+                            className="min-h-[36px] inline-flex items-center justify-center sm:justify-start gap-1 text-xs text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -808,6 +906,236 @@ export function DamageReportsView({
         onSave={(nextUrl) => {
           setPhotoDataUrl(nextUrl || undefined);
         }}
+      />
+
+      {/* Full Edit Damage Report Modal */}
+      {editingReport && (() => {
+        const canEditContent =
+          role === 'admin' ||
+          role === 'manager' ||
+          (editingReport.reporterId === userProfile.uid && editingReport.status === 'open');
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="w-full max-w-xl rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Pencil className="w-5 h-5 text-indigo-600" />
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                      Edit Laporan Kerusakan
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                    {editingReport.machineCode} · {editingReport.machineName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingReport(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveReportEdit} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Judul Kerusakan
+                    </label>
+                    <input
+                      required
+                      minLength={3}
+                      maxLength={160}
+                      disabled={!canEditContent}
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Tingkat Keparahan
+                    </label>
+                    <select
+                      disabled={!canEditContent}
+                      value={editSeverity}
+                      onChange={(e) => setEditSeverity(e.target.value as ReportSeverity)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                    >
+                      <option value="low">Rendah</option>
+                      <option value="medium">Sedang</option>
+                      <option value="high">Tinggi</option>
+                      <option value="critical">Kritis / Darurat</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Deskripsi Teknis Terenkripsi (AES-256)
+                  </label>
+                  <textarea
+                    rows={3}
+                    disabled={!canEditContent}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    placeholder={
+                      canEditContent
+                        ? 'Perbarui deskripsi teknis (kosongkan jika tidak ingin mengubah catatan terenkripsi)...'
+                        : 'Hanya Pelapor (saat Terbuka), Manager, atau Admin yang dapat mengubah deskripsi awal.'
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  />
+                </div>
+
+                {canHandleReports && (
+                  <div className="p-3.5 rounded-xl border border-indigo-200/70 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-3">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      Data Penanganan & Resolusi Teknisi
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Status
+                        </label>
+                        <select
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value as ReportStatus)}
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm"
+                        >
+                          {(Object.keys(STATUS_LABEL) as ReportStatus[]).map((stKey) => (
+                            <option key={stKey} value={stKey}>
+                              {STATUS_LABEL[stKey]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Teknisi PIC
+                        </label>
+                        <input
+                          maxLength={120}
+                          value={editAssignedTo}
+                          onChange={(e) => setEditAssignedTo(e.target.value)}
+                          placeholder="Nama teknisi..."
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Durasi MTTR (Menit)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={editRepairMinutes}
+                          onChange={(e) => setEditRepairMinutes(Number(e.target.value))}
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        Ringkasan Suku Cadang Terpakai
+                      </label>
+                      <input
+                        maxLength={300}
+                        value={editPartsUsedSummary}
+                        onChange={(e) => setEditPartsUsedSummary(e.target.value)}
+                        placeholder="Mis. 1 pcs Bearing 6208"
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        Catatan Tindakan Perbaikan
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={editResolutionNote}
+                        onChange={(e) => setEditResolutionNote(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Foto Bukti Laporan
+                  </label>
+                  <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
+                    {editPhotoUrl ? (
+                      <img
+                        src={editPhotoUrl}
+                        alt="Pratinjau foto laporan"
+                        className="w-20 h-14 rounded-md object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="w-20 h-14 rounded-md bg-slate-200 dark:bg-slate-700 flex items-center justify-center shrink-0">
+                        <Camera className="w-5 h-5 text-slate-400" />
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingEditReportPhoto(true)}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{editPhotoUrl ? 'Ubah / Edit Foto' : 'Tambah Foto'}</span>
+                      </button>
+                      {editPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setEditPhotoUrl('')}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-xs font-medium text-slate-600 dark:text-slate-300"
+                        >
+                          Hapus Foto
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingReport(null)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingReportEdit}
+                    className="px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-sm font-semibold"
+                  >
+                    {savingReportEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      <PhotoEditorModal
+        isOpen={editingEditReportPhoto}
+        title="Edit Foto Bukti Laporan"
+        subtitle={editingReport ? `${editingReport.machineCode} — ${editingReport.title}` : undefined}
+        initialUrl={editPhotoUrl}
+        allowUrlInput
+        allowRemove
+        onClose={() => setEditingEditReportPhoto(false)}
+        onSave={(nextUrl) => setEditPhotoUrl(nextUrl)}
       />
     </div>
   );

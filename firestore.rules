@@ -312,6 +312,88 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function partExists(partId) {
+      return isValidId(partId) && exists(/databases/$(database)/documents/spareParts/$(partId));
+    }
+
+    function isValidLotoRecord(data) {
+      return data.keys().hasAll([
+          'machineId', 'machineCode', 'machineName', 'tagNumber', 'isolationPoint',
+          'hazardType', 'reason', 'status', 'lockedByUid', 'lockedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'machineId', 'machineCode', 'machineName', 'tagNumber', 'isolationPoint',
+          'hazardType', 'reason', 'status', 'lockedByUid', 'lockedByName',
+          'releasedByUid', 'releasedByName', 'releaseNotes', 'photoDataUrl', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.machineId)
+        && data.machineCode is string && data.machineCode.size() >= 1 && data.machineCode.size() <= 32
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 120
+        && data.tagNumber is string && data.tagNumber.size() >= 2 && data.tagNumber.size() <= 40
+        && data.isolationPoint is string && data.isolationPoint.size() >= 2 && data.isolationPoint.size() <= 120
+        && data.hazardType in ['electrical', 'hydraulic', 'mechanical', 'pneumatic', 'thermal']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400
+        && data.status in ['active', 'released']
+        && isValidId(data.lockedByUid)
+        && data.lockedByName is string && data.lockedByName.size() >= 1 && data.lockedByName.size() <= 120
+        && (!('releasedByUid' in data) || (data.releasedByUid is string && data.releasedByUid.size() <= 128))
+        && (!('releasedByName' in data) || (data.releasedByName is string && data.releasedByName.size() <= 120))
+        && (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 400))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 280000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShiftHandover(data) {
+      return data.keys().hasAll([
+          'shiftDate', 'shiftName', 'division', 'outgoingUid', 'outgoingName',
+          'summary', 'openIssues', 'nextShiftAction', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shiftDate', 'shiftName', 'division', 'outgoingUid', 'outgoingName',
+          'summary', 'openIssues', 'nextShiftAction', 'status',
+          'acknowledgedByUid', 'acknowledgedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shiftDate is string && data.shiftDate.size() >= 8 && data.shiftDate.size() <= 20
+        && data.shiftName in ['Shift 1 (Pagi)', 'Shift 2 (Siang)', 'Shift 3 (Malam)']
+        && data.division is string && data.division.size() >= 2 && data.division.size() <= 80
+        && isValidId(data.outgoingUid)
+        && data.outgoingName is string && data.outgoingName.size() >= 1 && data.outgoingName.size() <= 120
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 2000
+        && data.openIssues is string && data.openIssues.size() <= 1000
+        && data.nextShiftAction is string && data.nextShiftAction.size() <= 1000
+        && data.status in ['open', 'acknowledged']
+        && (!('acknowledgedByUid' in data) || (data.acknowledgedByUid is string && data.acknowledgedByUid.size() <= 128))
+        && (!('acknowledgedByName' in data) || (data.acknowledgedByName is string && data.acknowledgedByName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseRequest(data) {
+      return data.keys().hasAll([
+          'partId', 'partNumber', 'partName', 'requestedQty', 'estimatedUnitPrice',
+          'urgency', 'status', 'requestedByUid', 'requestedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'partId', 'partNumber', 'partName', 'requestedQty', 'estimatedUnitPrice',
+          'urgency', 'status', 'notes', 'requestedByUid', 'requestedByName',
+          'approvedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.partId)
+        && data.partNumber is string && data.partNumber.size() >= 2 && data.partNumber.size() <= 40
+        && data.partName is string && data.partName.size() >= 2 && data.partName.size() <= 120
+        && data.requestedQty is number && data.requestedQty >= 1 && data.requestedQty <= 100000
+        && data.estimatedUnitPrice is number && data.estimatedUnitPrice >= 0 && data.estimatedUnitPrice <= 1000000000
+        && data.urgency in ['normal', 'urgent']
+        && data.status in ['pending', 'approved', 'ordered', 'received', 'rejected']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && isValidId(data.requestedByUid)
+        && data.requestedByName is string && data.requestedByName.size() >= 1 && data.requestedByName.size() <= 120
+        && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrManager());
@@ -566,6 +648,103 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isValidId(historyId) && isAdminOrManager();
+    }
+
+    match /lotoRecords/{lotoId} {
+      allow get: if isValidId(lotoId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(lotoId)
+        && isTechnicianOrAbove()
+        && isValidLotoRecord(incoming())
+        && incoming().lockedByUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && machineExists(incoming().machineId);
+
+      allow update: if isValidId(lotoId)
+        && isTechnicianOrAbove()
+        && isValidLotoRecord(incoming())
+        && incoming().machineId == existing().machineId
+        && incoming().lockedByUid == existing().lockedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'released' || isAdminOrManager())
+        && (
+          isAdminOrManager() ||
+          (existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'tagNumber', 'isolationPoint', 'hazardType', 'reason', 'photoDataUrl',
+              'status', 'releasedByUid', 'releasedByName', 'releaseNotes', 'updatedAt'
+            ])
+            && (incoming().status == 'active' || incoming().releasedByUid == request.auth.uid))
+        );
+
+      allow delete: if isValidId(lotoId) && isAdminOrManager();
+    }
+
+    match /shiftHandovers/{handoverId} {
+      allow get: if isValidId(handoverId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(handoverId)
+        && isActiveMember()
+        && isValidShiftHandover(incoming())
+        && incoming().outgoingUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(handoverId)
+        && isActiveMember()
+        && isValidShiftHandover(incoming())
+        && incoming().outgoingUid == existing().outgoingUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'acknowledged' || isSupervisorOrAbove())
+        && (
+          isSupervisorOrAbove() ||
+          (existing().outgoingUid == request.auth.uid && existing().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['shiftDate', 'shiftName', 'division', 'summary', 'openIssues', 'nextShiftAction', 'updatedAt'])) ||
+          (existing().status == 'open' && incoming().status == 'acknowledged'
+            && incoming().acknowledgedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedByUid', 'acknowledgedByName', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(handoverId) && isAdminOrManager();
+    }
+
+    match /purchaseRequests/{requestId} {
+      allow get: if isValidId(requestId) && isActiveMember();
+      allow list: if isActiveMember() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isValidId(requestId)
+        && isStaffOrTechnicianOrAbove()
+        && isValidPurchaseRequest(incoming())
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && partExists(incoming().partId);
+
+      allow update: if isValidId(requestId)
+        && isStaffOrTechnicianOrAbove()
+        && isValidPurchaseRequest(incoming())
+        && incoming().partId == existing().partId
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && ((existing().status != 'received' && existing().status != 'rejected') || isAdminOrManager())
+        && (
+          isAdminOrManager() ||
+          (existing().requestedByUid == request.auth.uid && existing().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['requestedQty', 'estimatedUnitPrice', 'urgency', 'notes', 'updatedAt'])) ||
+          (existing().status in ['approved', 'ordered'] && incoming().status == 'received'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(requestId) && isAdminOrManager();
     }
   }
 }

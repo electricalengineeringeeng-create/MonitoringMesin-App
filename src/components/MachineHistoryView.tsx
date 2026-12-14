@@ -839,7 +839,7 @@ export function MachineHistoryView({
                     {entry.notes}
                   </p>
 
-                  {entry.photoDataUrl && (
+                  {entry.photoDataUrl ? (
                     <div className="relative inline-block">
                       <img
                         src={entry.photoDataUrl}
@@ -857,6 +857,19 @@ export function MachineHistoryView({
                         </button>
                       )}
                     </div>
+                  ) : (
+                    canEdit && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setDirectPhotoEntry(entry)}
+                          className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-400 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          Tambah Foto Dokumentasi
+                        </button>
+                      </div>
+                    )
                   )}
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">

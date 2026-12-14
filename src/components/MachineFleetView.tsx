@@ -10,6 +10,7 @@ import {
   Activity,
   AlertTriangle,
   Building2,
+  Cable,
   Camera,
   Cpu,
   Download,
@@ -17,6 +18,7 @@ import {
   History,
   LayoutGrid,
   Layers,
+  Lock,
   Pencil,
   Plus,
   Printer,
@@ -31,6 +33,7 @@ import {
 import {
   DEFAULT_DIVISIONS,
   HISTORY_TYPE_META,
+  type LotoRecord,
   type Machine,
   type MachineHistoryEntry,
   MACHINE_PHOTO_PRESETS,
@@ -38,11 +41,13 @@ import {
   type MachineStatus,
   type UserRole,
 } from '../types/cmms';
+import { IoTGatewayModal } from './IoTGatewayModal';
 
 interface MachineFleetViewProps {
   role: UserRole;
   machines: Machine[];
   histories?: MachineHistoryEntry[];
+  lotoRecords?: LotoRecord[];
   onAddMachine: (payload: {
     code: string;
     barcode: string;
@@ -58,7 +63,41 @@ interface MachineFleetViewProps {
   onUpdateMachinePhoto: (machineId: string, imageUrl: string) => Promise<void>;
   onUpdateDivision: (machineId: string, division: string) => Promise<void>;
   onUpdateStatus: (machineId: string, status: MachineStatus) => Promise<void>;
+  onUpdateMachineDetails: (
+    machine: Machine,
+    updates: {
+      barcode?: string;
+      name?: string;
+      division?: string;
+      category?: string;
+      location?: string;
+      status?: MachineStatus;
+      lastServiceDate?: string;
+      nextServiceDate?: string;
+      serviceIntervalDays?: number;
+      imageUrl?: string;
+      temperature?: number;
+      vibration?: number;
+      pressure?: number;
+      rpm?: number;
+      powerKw?: number;
+      healthScore?: number;
+      autoCalcHealth?: boolean;
+      logTelemetry?: boolean;
+    }
+  ) => Promise<void>;
   onRecordTelemetry: (machine: Machine) => Promise<void>;
+  onIngestTelemetry?: (
+    machine: Machine,
+    reading: {
+      temperature?: number;
+      vibration?: number;
+      pressure?: number;
+      rpm?: number;
+      powerKw?: number;
+    },
+    sourceLabel?: string
+  ) => Promise<void>;
   onOpenReportModal: (machine: Machine) => void;
   onOpenHistory: (machine: Machine) => void;
   onDeleteMachine: (machineId: string) => Promise<void>;
@@ -68,11 +107,14 @@ export function MachineFleetView({
   role,
   machines,
   histories = [],
+  lotoRecords = [],
   onAddMachine,
   onUpdateMachinePhoto,
   onUpdateDivision,
   onUpdateStatus,
+  onUpdateMachineDetails,
   onRecordTelemetry,
+  onIngestTelemetry,
   onOpenReportModal,
   onOpenHistory,
   onDeleteMachine,
@@ -82,6 +124,7 @@ export function MachineFleetView({
   const [divisionFilter, setDivisionFilter] = useState<string>('all');
   const [groupByDivision, setGroupByDivision] = useState<boolean>(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showIotGateway, setShowIotGateway] = useState(false);
   const [qrMachine, setQrMachine] = useState<Machine | null>(null);
   const [editingPhotoMachine, setEditingPhotoMachine] = useState<Machine | null>(null);
   const [editingNewPhoto, setEditingNewPhoto] = useState(false);
@@ -104,6 +147,29 @@ export function MachineFleetView({
     new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
   );
 
+  // Full Edit Machine & Sensor Modal State
+  const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
+  const [editBarcode, setEditBarcode] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editDivision, setEditDivision] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editStatus, setEditStatus] = useState<MachineStatus>('operational');
+  const [editLastServiceDate, setEditLastServiceDate] = useState('');
+  const [editNextServiceDate, setEditNextServiceDate] = useState('');
+  const [editServiceIntervalDays, setEditServiceIntervalDays] = useState(30);
+  const [editImageUrl, setEditImageUrl] = useState('');
+  const [editTemperature, setEditTemperature] = useState(44);
+  const [editVibration, setEditVibration] = useState(1.2);
+  const [editPressure, setEditPressure] = useState(6.5);
+  const [editRpm, setEditRpm] = useState(2400);
+  const [editPowerKw, setEditPowerKw] = useState(15);
+  const [editHealthScore, setEditHealthScore] = useState(95);
+  const [editAutoCalcHealth, setEditAutoCalcHealth] = useState(false);
+  const [editLogTelemetry, setEditLogTelemetry] = useState(true);
+  const [editingEditModalPhoto, setEditingEditModalPhoto] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const canManage = role === 'admin' || role === 'manager';
   const canUpdateSensor =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
@@ -123,6 +189,18 @@ export function MachineFleetView({
     });
     return Array.from(set).sort();
   }, [machines]);
+
+  const activeLotoMap = useMemo(() => {
+    const map = new Map<string, LotoRecord>();
+    lotoRecords
+      .filter((r) => r.status === 'active')
+      .forEach((r) => {
+        if (!map.has(r.machineId)) {
+          map.set(r.machineId, r);
+        }
+      });
+    return map;
+  }, [lotoRecords]);
 
   const filteredMachines = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -197,9 +275,73 @@ export function MachineFleetView({
     }
   };
 
+  const openEditMachineModal = (machine: Machine) => {
+    setEditingMachine(machine);
+    setEditBarcode(machine.barcode);
+    setEditName(machine.name);
+    setEditDivision(machine.division?.trim() || 'Divisi Umum');
+    setEditCategory(machine.category);
+    setEditLocation(machine.location);
+    setEditStatus(machine.status);
+    setEditLastServiceDate(machine.lastServiceDate || new Date().toISOString().slice(0, 10));
+    setEditNextServiceDate(machine.nextServiceDate || new Date().toISOString().slice(0, 10));
+    setEditServiceIntervalDays(machine.serviceIntervalDays || 30);
+    setEditImageUrl(machine.imageUrl || '');
+    setEditTemperature(machine.temperature);
+    setEditVibration(machine.vibration);
+    setEditPressure(machine.pressure);
+    setEditRpm(machine.rpm);
+    setEditPowerKw(machine.powerKw);
+    setEditHealthScore(machine.healthScore);
+    setEditAutoCalcHealth(false);
+    setEditLogTelemetry(true);
+  };
+
+  const handleSaveMachineEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMachine) return;
+    setSavingEdit(true);
+    try {
+      await onUpdateMachineDetails(editingMachine, {
+        barcode: canManage ? editBarcode : undefined,
+        name: canManage ? editName : undefined,
+        division: canManage ? editDivision : undefined,
+        category: canManage ? editCategory : undefined,
+        location: canManage ? editLocation : undefined,
+        serviceIntervalDays: canManage ? editServiceIntervalDays : undefined,
+        status: editStatus,
+        lastServiceDate: editLastServiceDate,
+        nextServiceDate: editNextServiceDate,
+        imageUrl: editImageUrl,
+        temperature: editTemperature,
+        vibration: editVibration,
+        pressure: editPressure,
+        rpm: editRpm,
+        powerKw: editPowerKw,
+        healthScore: editHealthScore,
+        autoCalcHealth: editAutoCalcHealth,
+        logTelemetry: editLogTelemetry,
+      });
+      setEditingMachine(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const computedPreviewHealth = Math.round(
+    Math.max(
+      15,
+      Math.min(
+        100,
+        100 - Math.max(0, editTemperature - 45) * 0.9 - Math.max(0, editVibration - 1.5) * 6.5
+      )
+    )
+  );
+
   const renderMachineCard = (machine: Machine) => {
     const st = MACHINE_STATUS_META[machine.status];
     const mDiv = machine.division?.trim() || 'Divisi Umum';
+    const activeLoto = activeLotoMap.get(machine.id);
     return (
       <div
         key={machine.id}
@@ -246,6 +388,17 @@ export function MachineFleetView({
 
         <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
           <div>
+            {activeLoto && (
+              <div className="mb-3 px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-gradient-to-r from-amber-50 to-rose-50 dark:from-amber-950/50 dark:to-rose-950/40 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
+                <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-bold">LOTO AKTIF ({activeLoto.tagNumber})</span>
+                  <span className="text-amber-800 dark:text-amber-300">
+                    {' '}· Dikunci {activeLoto.lockedByName} ({activeLoto.isolationPoint})
+                  </span>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3 text-xs mb-3">
               <span className="text-slate-500 dark:text-slate-400">
                 {mDiv} · {machine.category} · {machine.location}
@@ -375,15 +528,25 @@ export function MachineFleetView({
 
             <div className="flex items-center gap-2">
               {canUpdateSensor && (
-                <button
-                  type="button"
-                  disabled={busyId === machine.id}
-                  onClick={() => handleTelemetryTick(machine)}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl grad-btn-primary text-white text-xs font-semibold"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${busyId === machine.id ? 'animate-spin' : ''}`} />
-                  Sync IoT
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openEditMachineModal(machine)}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-indigo-500" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === machine.id}
+                    onClick={() => handleTelemetryTick(machine)}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl grad-btn-primary text-white text-xs font-semibold"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${busyId === machine.id ? 'animate-spin' : ''}`} />
+                    Sync IoT
+                  </button>
+                </>
               )}
               {role === 'admin' && (
                 <button
@@ -415,6 +578,17 @@ export function MachineFleetView({
         </div>
 
         <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
+          {canUpdateSensor && onIngestTelemetry && (
+            <button
+              type="button"
+              onClick={() => setShowIotGateway(true)}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2.5 rounded-xl border border-cyan-300/80 dark:border-cyan-800/80 bg-gradient-to-r from-cyan-50/90 to-indigo-50/90 dark:from-cyan-950/40 dark:to-indigo-950/40 hover:brightness-95 text-cyan-800 dark:text-cyan-200 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0"
+            >
+              <Cable className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              <span>IoT Gateway</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={printingBatch || filteredMachines.length === 0}
@@ -446,7 +620,7 @@ export function MachineFleetView({
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl grad-btn-primary text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl grad-btn-primary text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 col-span-2 sm:col-span-1"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Mesin</span>
@@ -949,6 +1123,375 @@ export function MachineFleetView({
           setNewImageUrl(nextUrl);
         }}
       />
+
+      {/* Full Edit Machine & Sensor Modal */}
+      {editingMachine && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Pencil className="w-5 h-5 text-indigo-600" />
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    Edit Detail & Sensor Mesin
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                  Kode Aset: {editingMachine.code} (ID tetap)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMachine(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMachineEdit} className="space-y-5">
+              {!canManage && (
+                <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200">
+                  Anda masuk sebagai <strong>{role}</strong>: Anda dapat mengedit status, jadwal servis, foto, serta nilai sensor IoT. Pengubahan nama, barcode, divisi, atau lokasi hanya tersedia untuk Admin / Manager.
+                </div>
+              )}
+
+              {/* Identity Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Nama Mesin
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    disabled={!canManage}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Kode Barcode / QR
+                  </label>
+                  <input
+                    required
+                    minLength={3}
+                    maxLength={64}
+                    disabled={!canManage}
+                    value={editBarcode}
+                    onChange={(e) => setEditBarcode(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Divisi Pengelompokan
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    disabled={!canManage}
+                    list="division-suggestions"
+                    value={editDivision}
+                    onChange={(e) => setEditDivision(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Kategori
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={60}
+                    disabled={!canManage}
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Lokasi Pabrik
+                  </label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={100}
+                    disabled={!canManage}
+                    value={editLocation}
+                    onChange={(e) => setEditLocation(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Interval Servis (Hari)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    disabled={!canManage}
+                    value={editServiceIntervalDays}
+                    onChange={(e) => setEditServiceIntervalDays(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              {/* Status & Dates */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Status Mesin
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as MachineStatus)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  >
+                    {(Object.keys(MACHINE_STATUS_META) as MachineStatus[]).map((statusKey) => (
+                      <option key={statusKey} value={statusKey}>
+                        {MACHINE_STATUS_META[statusKey].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Servis Terakhir
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editLastServiceDate}
+                    onChange={(e) => setEditLastServiceDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Jadwal Servis Berikutnya
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editNextServiceDate}
+                    onChange={(e) => setEditNextServiceDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Manual IoT Sensor Readings */}
+              <div className="p-4 rounded-xl border border-indigo-200/70 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Parameter Sensor IoT & Health Score
+                  </span>
+                  <span className="font-mono text-xs text-indigo-600 dark:text-indigo-400 font-semibold">
+                    Health: {editAutoCalcHealth ? computedPreviewHealth : editHealthScore}%
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Suhu (°C)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={-50}
+                      max={500}
+                      value={editTemperature}
+                      onChange={(e) => setEditTemperature(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Vibrasi (mm/s)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      max={200}
+                      value={editVibration}
+                      onChange={(e) => setEditVibration(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Tekanan (Bar)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={10000}
+                      value={editPressure}
+                      onChange={(e) => setEditPressure(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Putaran (RPM)
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min={0}
+                      max={100000}
+                      value={editRpm}
+                      onChange={(e) => setEditRpm(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Beban Daya (kW)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={10000}
+                      value={editPowerKw}
+                      onChange={(e) => setEditPowerKw(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Health Score (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min={0}
+                      max={100}
+                      disabled={editAutoCalcHealth}
+                      value={editAutoCalcHealth ? computedPreviewHealth : editHealthScore}
+                      onChange={(e) => setEditHealthScore(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono disabled:opacity-60"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1 text-xs text-slate-600 dark:text-slate-300">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editAutoCalcHealth}
+                      onChange={(e) => setEditAutoCalcHealth(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Hitung Health Score otomatis dari Suhu & Vibrasi</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editLogTelemetry}
+                      onChange={(e) => setEditLogTelemetry(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Catat ke Log Telemetry grafik</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Photo Picker inside Edit Modal */}
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Foto Unit Mesin
+                </label>
+                <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
+                  <div className="w-20 h-14 rounded-md overflow-hidden bg-slate-200 dark:bg-slate-700 shrink-0 flex items-center justify-center">
+                    {editImageUrl ? (
+                      <img
+                        src={editImageUrl}
+                        alt={editName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Cpu className="w-6 h-6 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingEditModalPhoto(true)}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{editImageUrl ? 'Ubah / Edit Foto' : 'Pilih Foto'}</span>
+                    </button>
+                    {editImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setEditImageUrl('')}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-xs font-medium text-slate-600 dark:text-slate-300"
+                      >
+                        Hapus Foto
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMachine(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-sm font-semibold"
+                >
+                  {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <PhotoEditorModal
+        isOpen={editingEditModalPhoto}
+        title={editingMachine ? `Edit Foto — ${editingMachine.name}` : 'Edit Foto Mesin'}
+        subtitle={editingMachine ? `${editingMachine.code} · ${editDivision}` : undefined}
+        initialUrl={editImageUrl}
+        presets={MACHINE_PHOTO_PRESETS}
+        allowUrlInput
+        allowRemove
+        onClose={() => setEditingEditModalPhoto(false)}
+        onSave={(nextUrl) => {
+          setEditImageUrl(nextUrl);
+        }}
+      />
+
+      {onIngestTelemetry && (
+        <IoTGatewayModal
+          isOpen={showIotGateway}
+          machines={machines}
+          onIngestReading={onIngestTelemetry}
+          onClose={() => setShowIotGateway(false)}
+        />
+      )}
 
       {/* Offscreen QR containers used for batch A4 PDF printing */}
       <div className="fixed -left-[9999px] top-0 pointer-events-none opacity-0" aria-hidden="true">

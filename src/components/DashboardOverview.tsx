@@ -20,16 +20,22 @@ import {
   Download,
   FileSpreadsheet,
   Gauge,
+  Lock,
   Mail,
   MessageCircle,
+  Monitor,
+  Pencil,
   Radio,
   RefreshCw,
   ShieldCheck,
+  TrendingUp,
   Wrench,
+  X,
 } from 'lucide-react';
 import type {
   DamageReport,
   EmergencyAlert,
+  LotoRecord,
   Machine,
   MachineHistoryEntry,
   ServiceSchedule,
@@ -59,12 +65,18 @@ interface DashboardOverviewProps {
   schedules: ServiceSchedule[];
   spareParts: SparePart[];
   alerts: EmergencyAlert[];
+  lotoRecords?: LotoRecord[];
   hasMoreTelemetry?: boolean;
   loadingMoreTelemetry?: boolean;
   onLoadMoreTelemetry?: () => Promise<void>;
   onSeedData: () => Promise<void>;
   onSimulateTick: (machine: Machine) => Promise<void>;
   onAcknowledgeAlert: (alertId: string) => Promise<void>;
+  onUpdateAlert?: (
+    alertId: string,
+    updates: { severity: 'warning' | 'emergency'; message: string; acknowledged?: boolean }
+  ) => Promise<void>;
+  onOpenPlantTv?: () => void;
   onNavigateTab: (tab: string) => void;
 }
 
@@ -78,12 +90,15 @@ export function DashboardOverview({
   schedules,
   spareParts,
   alerts,
+  lotoRecords = [],
   hasMoreTelemetry,
   loadingMoreTelemetry,
   onLoadMoreTelemetry,
   onSeedData,
   onSimulateTick,
   onAcknowledgeAlert,
+  onUpdateAlert,
+  onOpenPlantTv,
   onNavigateTab,
 }: DashboardOverviewProps) {
   const [selectedMachineId, setSelectedMachineId] = useState<string>('all');
@@ -94,9 +109,21 @@ export function DashboardOverview({
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
 
+  const [editingAlert, setEditingAlert] = useState<EmergencyAlert | null>(null);
+  const [editAlertSeverity, setEditAlertSeverity] = useState<'warning' | 'emergency'>('emergency');
+  const [editAlertMessage, setEditAlertMessage] = useState('');
+  const [editAlertAck, setEditAlertAck] = useState(false);
+  const [savingAlert, setSavingAlert] = useState(false);
+
+  const isManager = role === 'manager';
   const canManage = role === 'admin' || role === 'manager';
   const canOperateSensors =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
+
+  const activeLotos = useMemo(
+    () => lotoRecords.filter((l) => l.status === 'active'),
+    [lotoRecords]
+  );
 
   const escalationSettings = useMemo(() => getEscalationSettings(), []);
 
@@ -246,16 +273,39 @@ export function DashboardOverview({
     }
   };
 
+  const openEditAlert = (alertItem: EmergencyAlert) => {
+    setEditingAlert(alertItem);
+    setEditAlertSeverity(alertItem.severity);
+    setEditAlertMessage(alertItem.message);
+    setEditAlertAck(alertItem.acknowledged);
+  };
+
+  const handleSaveAlertEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAlert || !onUpdateAlert) return;
+    setSavingAlert(true);
+    try {
+      await onUpdateAlert(editingAlert.id, {
+        severity: editAlertSeverity,
+        message: editAlertMessage,
+        acknowledged: editAlertAck,
+      });
+      setEditingAlert(null);
+    } finally {
+      setSavingAlert(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header Action Bar */}
       <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div>
           <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight grad-text">
-            Dasbor Analitik & Monitoring Harian
+            {isManager ? 'Dasbor Analitik & Monitoring Harian' : 'Dasbor Operasional & Monitoring Harian'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-            Ringkasan kondisi sensor IoT, jadwal servis, laporan kerusakan, dan kesiapan suku cadang
+            Ringkasan kondisi sensor IoT, jadwal servis, status LOTO, laporan kerusakan, dan kesiapan suku cadang
           </p>
         </div>
 
@@ -267,7 +317,7 @@ export function DashboardOverview({
                 setSelectedDivision(e.target.value);
                 setSelectedMachineId('all');
               }}
-              aria-label="Filter analitik berdasarkan divisi"
+              aria-label="Filter berdasarkan divisi"
               className="col-span-2 sm:col-span-1 min-h-[40px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass text-xs font-medium text-slate-700 dark:text-slate-200"
             >
               <option value="all">Semua Divisi</option>
@@ -277,6 +327,16 @@ export function DashboardOverview({
                 </option>
               ))}
             </select>
+          )}
+          {onOpenPlantTv && (
+            <button
+              type="button"
+              onClick={onOpenPlantTv}
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/80 dark:bg-indigo-950/30 hover:brightness-95 text-xs font-semibold text-indigo-700 dark:text-indigo-200 transition-all whitespace-nowrap shrink-0"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>Mode Layar TV</span>
+            </button>
           )}
           {canOperateSensors && machines.length > 0 && (
             <>
@@ -307,59 +367,72 @@ export function DashboardOverview({
             </>
           )}
 
-          <button
-            type="button"
-            disabled={exportingPdf}
-            onClick={async () => {
-              setExportingPdf(true);
-              try {
-                await exportAnalyticsAndDamageToPDF(
-                  machines,
-                  telemetryLogs,
-                  reports,
-                  schedules,
-                  spareParts,
-                  decryptedNotes
-                );
-              } catch (err) {
-                console.warn('Gagal export PDF:', err);
-              } finally {
-                setExportingPdf(false);
-              }
-            }}
-            className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl border border-rose-200/80 dark:border-rose-800/60 bg-gradient-to-r from-rose-50/90 to-orange-50/90 dark:from-rose-950/40 dark:to-orange-950/30 hover:brightness-95 disabled:opacity-60 text-xs font-medium text-rose-700 dark:text-rose-200 transition-all whitespace-nowrap shrink-0"
-          >
-            <Download className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-            <span className="hidden sm:inline">
-              {exportingPdf ? 'Menyiapkan PDF...' : 'Export Analitik & Kerusakan (PDF)'}
-            </span>
-            <span className="sm:hidden">{exportingPdf ? 'PDF...' : 'Export PDF'}</span>
-          </button>
+          {isManager && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('executive')}
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Analitik Eksekutif</span>
+              </button>
 
-          <button
-            type="button"
-            disabled={exportingExcel}
-            onClick={async () => {
-              setExportingExcel(true);
-              try {
-                await exportFullReportToExcel(
-                  machines,
-                  reports,
-                  schedules,
-                  spareParts,
-                  decryptedNotes
-                );
-              } catch (err) {
-                console.warn('Gagal export Excel:', err);
-              } finally {
-                setExportingExcel(false);
-              }
-            }}
-            className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>{exportingExcel ? 'Excel...' : 'Export Excel'}</span>
-          </button>
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={async () => {
+                  setExportingPdf(true);
+                  try {
+                    await exportAnalyticsAndDamageToPDF(
+                      machines,
+                      telemetryLogs,
+                      reports,
+                      schedules,
+                      spareParts,
+                      decryptedNotes
+                    );
+                  } catch (err) {
+                    console.warn('Gagal export PDF:', err);
+                  } finally {
+                    setExportingPdf(false);
+                  }
+                }}
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl border border-rose-200/80 dark:border-rose-800/60 bg-gradient-to-r from-rose-50/90 to-orange-50/90 dark:from-rose-950/40 dark:to-orange-950/30 hover:brightness-95 disabled:opacity-60 text-xs font-medium text-rose-700 dark:text-rose-200 transition-all whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                <span className="hidden sm:inline">
+                  {exportingPdf ? 'Menyiapkan PDF...' : 'Export Analitik & Kerusakan (PDF)'}
+                </span>
+                <span className="sm:hidden">{exportingPdf ? 'PDF...' : 'Export PDF'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={exportingExcel}
+                onClick={async () => {
+                  setExportingExcel(true);
+                  try {
+                    await exportFullReportToExcel(
+                      machines,
+                      reports,
+                      schedules,
+                      spareParts,
+                      decryptedNotes
+                    );
+                  } catch (err) {
+                    console.warn('Gagal export Excel:', err);
+                  } finally {
+                    setExportingExcel(false);
+                  }
+                }}
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{exportingExcel ? 'Excel...' : 'Export Excel'}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -437,6 +510,16 @@ export function DashboardOverview({
                       <Mail className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                       Email
                     </a>
+                    {canManage && onUpdateAlert && (
+                      <button
+                        type="button"
+                        onClick={() => openEditAlert(alertItem)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg surface-glass border border-slate-200/80 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:brightness-95 transition-all whitespace-nowrap"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        Edit
+                      </button>
+                    )}
                     {canOperateSensors && (
                       <button
                         type="button"
@@ -526,218 +609,250 @@ export function DashboardOverview({
         </button>
       </div>
 
-      {/* Reliability Engineering Metrics (MTTR, MTBF & OEE) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-5 rounded-2xl border border-violet-200/70 dark:border-violet-900/50 surface-glass bg-gradient-to-br from-indigo-50/65 via-white/80 to-violet-50/65 dark:from-indigo-950/30 dark:via-slate-900/80 dark:to-violet-950/25 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              MTTR (Mean Time To Repair)
-            </p>
-            <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-              {mttrMtbf.mttrMinutes > 0 ? `${mttrMtbf.mttrMinutes} Menit` : 'Belum Ada Data'}
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-              Rata-rata pemulihan ({mttrMtbf.measuredRepairs} selesai)
-            </p>
-          </div>
-          <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Clock className="w-6 h-6" />
-          </span>
-        </div>
-
-        <div className="p-5 rounded-2xl border border-emerald-200/70 dark:border-emerald-900/50 surface-glass bg-gradient-to-br from-emerald-50/65 via-white/80 to-cyan-50/65 dark:from-emerald-950/30 dark:via-slate-900/80 dark:to-cyan-950/25 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              MTBF (Mean Time Between Failures)
-            </p>
-            <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-              {mttrMtbf.mtbfHours} Jam
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-              Jeda antar gangguan ({scopedMachines.length} unit aktif)
-            </p>
-          </div>
-          <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <ShieldCheck className="w-6 h-6" />
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onNavigateTab('history')}
-          className="text-left p-5 rounded-2xl border border-sky-200/70 dark:border-sky-900/50 surface-glass bg-gradient-to-br from-sky-50/70 via-white/80 to-fuchsia-50/60 dark:from-sky-950/30 dark:via-slate-900/80 dark:to-fuchsia-950/25 hover:border-sky-300 dark:hover:border-sky-700 transition-all flex items-center justify-between gap-4"
-        >
-          <div>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              OEE Armada
-            </p>
-            <div className="font-mono text-2xl font-bold grad-text tabular-nums mt-1">
-              {oeeMetrics.oeePercent}%
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 font-mono">
-              Avail {oeeMetrics.availabilityPercent}% · Perf {oeeMetrics.performancePercent}% · Qual {oeeMetrics.qualityPercent}%
-            </p>
-          </div>
-          <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-fuchsia-500 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Gauge className="w-6 h-6" />
-          </span>
-        </button>
-      </div>
-
-      {/* Visual Performance Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-        <div className="lg:col-span-7 min-w-0 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-5">
+      {/* Active LOTO Safety Banner (Visible to all roles) */}
+      {activeLotos.length > 0 && (
+        <div className="p-4 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-gradient-to-r from-amber-50/90 via-orange-50/80 to-rose-50/80 dark:from-amber-950/40 dark:via-orange-950/30 dark:to-rose-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-rose-500 text-white flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
+            </span>
             <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Grafik Performa Sensor IoT Real-Time
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tren Suhu (°C), Health Score (%), dan Vibrasi (x10 mm/s)
+              <p className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+                {activeLotos.length} Mesin Sedang Dikunci LOTO (Dilarang Dioperasikan)
+              </p>
+              <p className="text-xs text-amber-800 dark:text-amber-200 mt-0.5">
+                {activeLotos
+                  .slice(0, 3)
+                  .map((l) => `${l.machineCode} (Tag ${l.tagNumber})`)
+                  .join(' · ')}
               </p>
             </div>
-            <select
-              value={selectedMachineId}
-              onChange={(e) => setSelectedMachineId(e.target.value)}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs font-medium text-slate-800 dark:text-slate-200"
-            >
-              <option value="all">Semua Mesin ({scopedMachines.length})</option>
-              {scopedMachines.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.code} — {m.name}
-                </option>
-              ))}
-            </select>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('operations')}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+          >
+            Buka LOTO & Shift
+          </button>
+        </div>
+      )}
 
-          <div className="h-60 sm:h-72 lg:h-80 w-full">
-            {chartSeries.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartSeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="tempGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f97316" stopOpacity={0.34} />
-                      <stop offset="95%" stopColor="#f43f5e" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="healthGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.34} />
-                      <stop offset="95%" stopColor="#06b6d4" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="vibGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#94a3b8" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(15, 23, 42, 0.94)',
-                      border: '1px solid rgba(99, 102, 241, 0.45)',
-                      borderRadius: '12px',
-                      color: '#f8fafc',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="healthScore"
-                    name="Health Score (%)"
-                    stroke="#6366f1"
-                    strokeWidth={2.2}
-                    fill="url(#healthGrad)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="temperature"
-                    name="Suhu (°C)"
-                    stroke="#f97316"
-                    strokeWidth={2.2}
-                    fill="url(#tempGrad)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="vibration"
-                    name="Vibrasi (x0.1 mm/s)"
-                    stroke="#10b981"
-                    strokeWidth={2}
-                    fill="url(#vibGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
-                Belum ada riwayat pembacaan sensor IoT.
+      {/* Manager-Only Reliability Engineering Metrics (MTTR, MTBF & OEE) & Visual Analytics */}
+      {isManager && (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-5 rounded-2xl border border-violet-200/70 dark:border-violet-900/50 surface-glass bg-gradient-to-br from-indigo-50/65 via-white/80 to-violet-50/65 dark:from-indigo-950/30 dark:via-slate-900/80 dark:to-violet-950/25 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  MTTR (Mean Time To Repair)
+                </p>
+                <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                  {mttrMtbf.mttrMinutes > 0 ? `${mttrMtbf.mttrMinutes} Menit` : 'Belum Ada Data'}
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                  Rata-rata pemulihan ({mttrMtbf.measuredRepairs} selesai)
+                </p>
               </div>
-            )}
-          </div>
-
-          {hasMoreTelemetry && onLoadMoreTelemetry && (
-            <div className="mt-4 pt-3 border-t border-slate-200/70 dark:border-slate-800/70 flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                Menampilkan {telemetryLogs.length} log sensor terbaru
+              <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Clock className="w-6 h-6" />
               </span>
-              <button
-                type="button"
-                disabled={loadingMoreTelemetry}
-                onClick={onLoadMoreTelemetry}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
-              >
-                {loadingMoreTelemetry ? 'Memuat Log...' : 'Muat Log Lebih Lama (+30)'}
-              </button>
             </div>
-          )}
-        </div>
 
-        <div className="lg:col-span-5 min-w-0 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm">
-          <div className="mb-4 sm:mb-5">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Analitik Harian Beban Daya & Kesehatan Unit
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Perbandingan Health Score (%) vs Daya Listrik (kW) per mesin
-            </p>
-          </div>
-
-          <div className="h-60 sm:h-72 lg:h-80 w-full">
-            {dailySummarySeries.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={dailySummarySeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="healthBarGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10b981" />
-                      <stop offset="100%" stopColor="#06b6d4" />
-                    </linearGradient>
-                    <linearGradient id="powerBarGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#6366f1" />
-                      <stop offset="100%" stopColor="#0ea5e9" />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} stroke="#94a3b8" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(15, 23, 42, 0.94)',
-                      border: '1px solid rgba(99, 102, 241, 0.45)',
-                      borderRadius: '12px',
-                      color: '#f8fafc',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="health" name="Health (%)" fill="url(#healthBarGrad)" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="powerKw" name="Daya (kW)" fill="url(#powerBarGrad)" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
-                Belum ada data mesin untuk analitik harian.
+            <div className="p-5 rounded-2xl border border-emerald-200/70 dark:border-emerald-900/50 surface-glass bg-gradient-to-br from-emerald-50/65 via-white/80 to-cyan-50/65 dark:from-emerald-950/30 dark:via-slate-900/80 dark:to-cyan-950/25 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  MTBF (Mean Time Between Failures)
+                </p>
+                <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                  {mttrMtbf.mtbfHours} Jam
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                  Jeda antar gangguan ({scopedMachines.length} unit aktif)
+                </p>
               </div>
-            )}
+              <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <ShieldCheck className="w-6 h-6" />
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('executive')}
+              className="text-left p-5 rounded-2xl border border-sky-200/70 dark:border-sky-900/50 surface-glass bg-gradient-to-br from-sky-50/70 via-white/80 to-fuchsia-50/60 dark:from-sky-950/30 dark:via-slate-900/80 dark:to-fuchsia-950/25 hover:border-sky-300 dark:hover:border-sky-700 transition-all flex items-center justify-between gap-4"
+            >
+              <div>
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  OEE Armada
+                </p>
+                <div className="font-mono text-2xl font-bold grad-text tabular-nums mt-1">
+                  {oeeMetrics.oeePercent}%
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 font-mono">
+                  Avail {oeeMetrics.availabilityPercent}% · Perf {oeeMetrics.performancePercent}% · Qual {oeeMetrics.qualityPercent}%
+                </p>
+              </div>
+              <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-fuchsia-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Gauge className="w-6 h-6" />
+              </span>
+            </button>
           </div>
-        </div>
-      </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+            <div className="lg:col-span-7 min-w-0 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-5">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                    Grafik Performa Sensor IoT Real-Time
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Tren Suhu (°C), Health Score (%), dan Vibrasi (x10 mm/s)
+                  </p>
+                </div>
+                <select
+                  value={selectedMachineId}
+                  onChange={(e) => setSelectedMachineId(e.target.value)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  <option value="all">Semua Mesin ({scopedMachines.length})</option>
+                  {scopedMachines.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.code} — {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="h-60 sm:h-72 lg:h-80 w-full">
+                {chartSeries.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartSeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="tempGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#f97316" stopOpacity={0.34} />
+                          <stop offset="95%" stopColor="#f43f5e" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="healthGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#6366f1" stopOpacity={0.34} />
+                          <stop offset="95%" stopColor="#06b6d4" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="vibGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
+                          <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                      <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                          border: '1px solid rgba(99, 102, 241, 0.45)',
+                          borderRadius: '12px',
+                          color: '#f8fafc',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="healthScore"
+                        name="Health Score (%)"
+                        stroke="#6366f1"
+                        strokeWidth={2.2}
+                        fill="url(#healthGrad)"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="temperature"
+                        name="Suhu (°C)"
+                        stroke="#f97316"
+                        strokeWidth={2.2}
+                        fill="url(#tempGrad)"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="vibration"
+                        name="Vibrasi (x0.1 mm/s)"
+                        stroke="#10b981"
+                        strokeWidth={2}
+                        fill="url(#vibGrad)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                    Belum ada riwayat pembacaan sensor IoT.
+                  </div>
+                )}
+              </div>
+
+              {hasMoreTelemetry && onLoadMoreTelemetry && (
+                <div className="mt-4 pt-3 border-t border-slate-200/70 dark:border-slate-800/70 flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    Menampilkan {telemetryLogs.length} log sensor terbaru
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loadingMoreTelemetry}
+                    onClick={onLoadMoreTelemetry}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 disabled:opacity-60 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    {loadingMoreTelemetry ? 'Memuat Log...' : 'Muat Log Lebih Lama (+30)'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 min-w-0 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 surface-glass shadow-sm">
+              <div className="mb-4 sm:mb-5">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Analitik Harian Beban Daya & Kesehatan Unit
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Perbandingan Health Score (%) vs Daya Listrik (kW) per mesin
+                </p>
+              </div>
+
+              <div className="h-60 sm:h-72 lg:h-80 w-full">
+                {dailySummarySeries.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dailySummarySeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="healthBarGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#10b981" />
+                          <stop offset="100%" stopColor="#06b6d4" />
+                        </linearGradient>
+                        <linearGradient id="powerBarGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#6366f1" />
+                          <stop offset="100%" stopColor="#0ea5e9" />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                      <YAxis tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                          border: '1px solid rgba(99, 102, 241, 0.45)',
+                          borderRadius: '12px',
+                          color: '#f8fafc',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar dataKey="health" name="Health (%)" fill="url(#healthBarGrad)" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="powerKw" name="Daya (kW)" fill="url(#powerBarGrad)" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                    Belum ada data mesin untuk analitik harian.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Pengelompokan Performa per Divisi */}
       {divisionSummary.length > 0 && (
@@ -939,6 +1054,87 @@ export function DashboardOverview({
           )}
         </div>
       </div>
+      {editingAlert && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Edit Peringatan Darurat
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {editingAlert.machineName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAlert(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAlertEdit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Tingkat Peringatan
+                </label>
+                <select
+                  value={editAlertSeverity}
+                  onChange={(e) => setEditAlertSeverity(e.target.value as 'warning' | 'emergency')}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                >
+                  <option value="warning">Peringatan (Warning)</option>
+                  <option value="emergency">Darurat (Emergency)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Pesan Peringatan
+                </label>
+                <textarea
+                  required
+                  minLength={3}
+                  maxLength={400}
+                  rows={3}
+                  value={editAlertMessage}
+                  onChange={(e) => setEditAlertMessage(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                />
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editAlertAck}
+                  onChange={(e) => setEditAlertAck(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Tandai sudah ditangani (Tutup dari banner aktif)</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAlert(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAlert}
+                  className="px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-sm font-semibold"
+                >
+                  {savingAlert ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

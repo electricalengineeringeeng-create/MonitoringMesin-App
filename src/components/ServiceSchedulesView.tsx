@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  Pencil,
   Plus,
   Trash2,
   X,
@@ -85,6 +86,18 @@ interface ServiceSchedulesViewProps {
       photoDataUrl?: string;
     }
   ) => Promise<void>;
+  onUpdateSchedule: (
+    schedule: ServiceSchedule,
+    updates: {
+      title?: string;
+      maintenanceType?: MaintenanceType;
+      dueDate?: string;
+      priority?: 'normal' | 'urgent';
+      status?: ScheduleStatus;
+      assignedTo?: string;
+      notes?: string;
+    }
+  ) => Promise<void>;
   onDeleteSchedule: (scheduleId: string) => Promise<void>;
 }
 
@@ -96,6 +109,7 @@ export function ServiceSchedulesView({
   spareParts = [],
   onAddSchedule,
   onUpdateStatus,
+  onUpdateSchedule,
   onDeleteSchedule,
 }: ServiceSchedulesViewProps) {
   const [showModal, setShowModal] = useState(false);
@@ -121,8 +135,22 @@ export function ServiceSchedulesView({
   const [editingWoPhoto, setEditingWoPhoto] = useState(false);
   const [completingWo, setCompletingWo] = useState(false);
 
+  // Edit Schedule Modal State
+  const [editingSchedule, setEditingSchedule] = useState<ServiceSchedule | null>(null);
+  const [editTasks, setEditTasks] = useState<string[]>(['']);
+  const [editTaskError, setEditTaskError] = useState<string | null>(null);
+  const [editMaintenanceType, setEditMaintenanceType] = useState<MaintenanceType>('preventive');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editPriority, setEditPriority] = useState<'normal' | 'urgent'>('normal');
+  const [editStatus, setEditStatus] = useState<ScheduleStatus>('scheduled');
+  const [editAssignedTo, setEditAssignedTo] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingScheduleEdit, setSavingScheduleEdit] = useState(false);
+
   const canCreateOrUpdate =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
+  const isSupervisorOrAbove =
+    role === 'admin' || role === 'manager' || role === 'supervisor';
   const canDelete = role === 'admin' || role === 'manager';
 
   const openWorkOrderChecklist = (schedule: ServiceSchedule) => {
@@ -219,6 +247,72 @@ export function ServiceSchedulesView({
     setTaskTitles(['']);
     setNotes('');
     setShowModal(false);
+  };
+
+  const openEditScheduleModal = (s: ServiceSchedule) => {
+    const rawTasks = extractScheduleTasks(s).map((t) => t.replace(/^\d+\.\s*/, '').trim());
+    setEditingSchedule(s);
+    setEditTasks(rawTasks.length > 0 ? rawTasks.slice(0, 5) : [s.title]);
+    setEditTaskError(null);
+    setEditMaintenanceType(s.maintenanceType);
+    setEditDueDate(s.dueDate);
+    setEditPriority(s.priority);
+    setEditStatus(s.status);
+    setEditAssignedTo(s.assignedTo || '');
+    setEditNotes(stripTaskBlockFromNotes(s.notes));
+  };
+
+  const handleSaveScheduleEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSchedule) return;
+
+    const cleanedTasks = editTasks
+      .map((t) => t.trim().replace(/^\d+\.\s*/, ''))
+      .filter((t) => t.length > 0)
+      .slice(0, 5);
+
+    if (isSupervisorOrAbove) {
+      if (cleanedTasks.length === 0) {
+        setEditTaskError('Isi minimal 1 nama tugas servis.');
+        return;
+      }
+      if (cleanedTasks.some((t) => t.length < 3)) {
+        setEditTaskError('Setiap nama tugas servis minimal 3 karakter.');
+        return;
+      }
+    }
+    setEditTaskError(null);
+    setSavingScheduleEdit(true);
+    try {
+      const numberedTasks = cleanedTasks.map((t, idx) => `${idx + 1}. ${t}`);
+      const joinedTitle = numberedTasks.join(' | ');
+      const safeTitle = joinedTitle.length <= 160 ? joinedTitle : `${joinedTitle.slice(0, 157)}...`;
+      const taskBlock =
+        numberedTasks.length > 1 || joinedTitle.length > 160
+          ? `${TASK_BLOCK_HEADER}\n${numberedTasks.join('\n')}`
+          : '';
+      const combinedNotes = [taskBlock, editNotes.trim()].filter(Boolean).join('\n\n');
+
+      if (isSupervisorOrAbove) {
+        await onUpdateSchedule(editingSchedule, {
+          title: safeTitle,
+          maintenanceType: editMaintenanceType,
+          dueDate: editDueDate,
+          priority: editPriority,
+          status: editStatus,
+          assignedTo: editAssignedTo,
+          notes: combinedNotes,
+        });
+      } else {
+        await onUpdateSchedule(editingSchedule, {
+          status: editStatus,
+          notes: combinedNotes,
+        });
+      }
+      setEditingSchedule(null);
+    } finally {
+      setSavingScheduleEdit(false);
+    }
   };
 
   const today = new Date().toISOString().slice(0, 10);
@@ -324,30 +418,43 @@ export function ServiceSchedulesView({
                     <span className="font-mono tabular-nums">Jatuh tempo {s.dueDate}</span>
                   </div>
 
-                  {(canCreateOrUpdate || canDelete) && (
-                    <div className="flex items-center gap-2 pt-1">
-                      {canCreateOrUpdate && s.status !== 'completed' && (
-                        <button
-                          type="button"
-                          onClick={() => openWorkOrderChecklist(s)}
-                          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl grad-btn-emerald text-white text-xs font-semibold"
-                        >
-                          <ClipboardCheck className="w-4 h-4" />
-                          Checklist & Selesaikan
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteSchedule(s.id)}
-                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600"
-                          aria-label="Hapus jadwal"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {(canCreateOrUpdate || canDelete) && (() => {
+                    const canEditThis = isSupervisorOrAbove || (canCreateOrUpdate && s.status !== 'completed');
+                    return (
+                      <div className="flex items-center gap-2 pt-1">
+                        {canCreateOrUpdate && s.status !== 'completed' && (
+                          <button
+                            type="button"
+                            onClick={() => openWorkOrderChecklist(s)}
+                            className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl grad-btn-emerald text-white text-xs font-semibold"
+                          >
+                            <ClipboardCheck className="w-4 h-4" />
+                            Checklist & Selesaikan
+                          </button>
+                        )}
+                        {canEditThis && (
+                          <button
+                            type="button"
+                            onClick={() => openEditScheduleModal(s)}
+                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-indigo-500" />
+                            Edit
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSchedule(s.id)}
+                            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600"
+                            aria-label="Hapus jadwal"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -433,6 +540,16 @@ export function ServiceSchedulesView({
                             >
                               <ClipboardCheck className="w-3.5 h-3.5" />
                               Work Order
+                            </button>
+                          )}
+                          {(isSupervisorOrAbove || (canCreateOrUpdate && s.status !== 'completed')) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditScheduleModal(s)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-indigo-500" />
+                              Edit
                             </button>
                           )}
                           {canDelete && (
@@ -861,6 +978,202 @@ export function ServiceSchedulesView({
         onClose={() => setEditingWoPhoto(false)}
         onSave={(nextUrl) => setWoPhotoUrl(nextUrl)}
       />
+
+      {/* Edit Schedule Modal */}
+      {editingSchedule && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Pencil className="w-5 h-5 text-indigo-600" />
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    Edit Jadwal Perawatan
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                  {editingSchedule.machineCode} · {editingSchedule.machineName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingSchedule(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveScheduleEdit} className="space-y-4">
+              {!isSupervisorOrAbove && (
+                <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200">
+                  Sebagai Teknisi, Anda dapat memperbarui <strong>Status</strong> dan <strong>Catatan Prosedur</strong>. Daftar tugas, tipe, prioritas, dan tanggal jatuh tempo dikelola oleh Supervisor / Manager / Admin.
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Nama Tugas Servis (1 – 5 Tugas Bernomor)
+                  </label>
+                  {isSupervisorOrAbove && editTasks.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditTasks((prev) => (prev.length < 5 ? [...prev, ''] : prev))}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tambah Tugas ({editTasks.length}/5)
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+                  {editTasks.map((taskVal, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <span className="w-7 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-white flex items-center justify-center font-mono text-xs font-bold shrink-0 shadow-xs">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        required={isSupervisorOrAbove && idx === 0}
+                        minLength={isSupervisorOrAbove && idx === 0 ? 3 : undefined}
+                        maxLength={120}
+                        disabled={!isSupervisorOrAbove}
+                        value={taskVal}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setEditTaskError(null);
+                          setEditTasks((prev) => prev.map((item, i) => (i === idx ? next : item)));
+                        }}
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                      />
+                      {isSupervisorOrAbove && editTasks.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditTasks((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`Hapus tugas ${idx + 1}`}
+                          className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600 shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {editTaskError && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{editTaskError}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Tipe Perawatan
+                  </label>
+                  <select
+                    disabled={!isSupervisorOrAbove}
+                    value={editMaintenanceType}
+                    onChange={(e) => setEditMaintenanceType(e.target.value as MaintenanceType)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  >
+                    <option value="preventive">Preventive</option>
+                    <option value="calibration">Calibration</option>
+                    <option value="inspection">Inspection</option>
+                    <option value="overhaul">Overhaul</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Jatuh Tempo
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    disabled={!isSupervisorOrAbove}
+                    value={editDueDate}
+                    onChange={(e) => setEditDueDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Prioritas
+                  </label>
+                  <select
+                    disabled={!isSupervisorOrAbove}
+                    value={editPriority}
+                    onChange={(e) => setEditPriority(e.target.value as 'normal' | 'urgent')}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="urgent">Mendesak</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Status Jadwal
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as ScheduleStatus)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  >
+                    <option value="scheduled">Terjadwal</option>
+                    <option value="overdue">Terlambat</option>
+                    <option value="completed">Selesai</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Teknisi PIC
+                </label>
+                <input
+                  disabled={!isSupervisorOrAbove}
+                  maxLength={120}
+                  value={editAssignedTo}
+                  onChange={(e) => setEditAssignedTo(e.target.value)}
+                  placeholder="Nama teknisi penanggung jawab"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Catatan Prosedur & Inspeksi
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={1600}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSchedule(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingScheduleEdit}
+                  className="px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-sm font-semibold"
+                >
+                  {savingScheduleEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

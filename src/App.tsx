@@ -2,15 +2,19 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
+  BarChart3,
   Bell,
   CalendarClock,
   Cpu,
   History,
   LayoutDashboard,
+  Lock,
   LogOut,
   Menu,
+  Monitor,
   Moon,
   Package,
+  Pencil,
   QrCode,
   Shield,
   Sun,
@@ -45,18 +49,29 @@ const SparePartsView = lazy(() =>
 const MachineHistoryView = lazy(() =>
   import('./components/MachineHistoryView').then((m) => ({ default: m.MachineHistoryView }))
 );
+const OperationsHubView = lazy(() =>
+  import('./components/OperationsHubView').then((m) => ({ default: m.OperationsHubView }))
+);
+const ManagerAnalyticsView = lazy(() =>
+  import('./components/ManagerAnalyticsView').then((m) => ({ default: m.ManagerAnalyticsView }))
+);
+const PlantTvModal = lazy(() =>
+  import('./components/PlantTvModal').then((m) => ({ default: m.PlantTvModal }))
+);
 const UserAccessView = lazy(() =>
   import('./components/UserAccessView').then((m) => ({ default: m.UserAccessView }))
 );
 
 type TabKey =
   | 'dashboard'
+  | 'executive'
   | 'machines'
   | 'scanner'
   | 'reports'
   | 'schedules'
   | 'parts'
   | 'history'
+  | 'operations'
   | 'users';
 
 const NAV_ITEMS: Array<{
@@ -65,13 +80,22 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
   activeGradient: string;
   iconColor: string;
+  managerOnly?: boolean;
 }> = [
   {
     id: 'dashboard',
-    label: 'Dasbor Analitik',
+    label: 'Dasbor Operasional',
     icon: LayoutDashboard,
     activeGradient: 'bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 shadow-md shadow-blue-500/25',
     iconColor: 'text-indigo-500 dark:text-indigo-400',
+  },
+  {
+    id: 'executive',
+    label: 'Analitik Manager',
+    icon: BarChart3,
+    activeGradient: 'bg-gradient-to-r from-indigo-700 via-violet-600 to-cyan-500 shadow-md shadow-indigo-500/30',
+    iconColor: 'text-violet-600 dark:text-violet-400',
+    managerOnly: true,
   },
   {
     id: 'machines',
@@ -116,6 +140,13 @@ const NAV_ITEMS: Array<{
     iconColor: 'text-sky-600 dark:text-sky-400',
   },
   {
+    id: 'operations',
+    label: 'LOTO & Shift',
+    icon: Lock,
+    activeGradient: 'bg-gradient-to-r from-amber-600 via-rose-500 to-indigo-600 shadow-md shadow-amber-500/25',
+    iconColor: 'text-amber-600 dark:text-amber-400',
+  },
+  {
     id: 'users',
     label: 'Akses & RBAC',
     icon: Shield,
@@ -144,6 +175,7 @@ function CmmsAppShell() {
   });
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showPlantTv, setShowPlantTv] = useState(false);
   const [reportTargetMachine, setReportTargetMachine] = useState<Machine | null>(null);
   const [historyMachineId, setHistoryMachineId] = useState<string>('all');
   const [e2eePassphrase, setE2eePassphrase] = useState<string>(() => getSavedPassphrase());
@@ -253,7 +285,11 @@ function CmmsAppShell() {
     );
   }
 
+  const isManager = cmms.userProfile.role === 'manager';
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.managerOnly || isManager);
+  const effectiveTab: TabKey = activeTab === 'executive' && !isManager ? 'dashboard' : activeTab;
   const unacknowledgedCount = cmms.alerts.filter((a) => !a.acknowledged).length;
+  const activeLotoCount = cmms.lotoRecords.filter((l) => l.status === 'active').length;
 
   return (
     <div className="min-h-screen app-mesh-bg text-slate-900 dark:text-slate-100 flex">
@@ -266,9 +302,9 @@ function CmmsAppShell() {
         </div>
 
         <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id;
+            const isActive = effectiveTab === item.id;
             return (
               <button
                 key={item.id}
@@ -289,20 +325,32 @@ function CmmsAppShell() {
                     {unacknowledgedCount}
                   </span>
                 )}
+                {item.id === 'operations' && activeLotoCount > 0 && (
+                  <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-xs">
+                    {activeLotoCount}
+                  </span>
+                )}
               </button>
             );
           })}
         </nav>
 
         <div className="p-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5 bg-gradient-to-b from-transparent to-indigo-50/50 dark:to-indigo-950/20">
-          <div className="text-xs">
-            <p className="font-semibold text-slate-900 dark:text-white truncate">
-              {cmms.userProfile.displayName}
-            </p>
-            <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-              {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className="w-full text-left text-xs p-2 -mx-2 rounded-xl hover:bg-white/70 dark:hover:bg-slate-800/70 transition-colors flex items-center justify-between gap-2 group"
+          >
+            <div className="min-w-0">
+              <p className="font-semibold text-slate-900 dark:text-white truncate">
+                {cmms.userProfile.displayName}
+              </p>
+              <p className="text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
+              </p>
+            </div>
+            <Pencil className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 shrink-0" />
+          </button>
           <PWAInstallButton variant="sidebar" />
           <button
             type="button"
@@ -331,13 +379,24 @@ function CmmsAppShell() {
             <span className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
               <span className="hidden sm:inline">Plant Alpha / </span>
               <span className="font-display font-bold grad-text">
-                {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
+                {visibleNavItems.find((n) => n.id === effectiveTab)?.label}
               </span>
             </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
+
+            <button
+              type="button"
+              onClick={() => setShowPlantTv(true)}
+              aria-label="Mode Layar TV Pabrik"
+              title="Buka Mode Layar Monitor Pabrik (Plant TV)"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+            >
+              <Monitor className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              <span>Mode TV</span>
+            </button>
 
             <button
               type="button"
@@ -406,7 +465,7 @@ function CmmsAppShell() {
             <ViewSkeleton />
           ) : (
             <Suspense fallback={<ViewSkeleton />}>
-              {activeTab === 'dashboard' && (
+              {effectiveTab === 'dashboard' && (
                 <DashboardOverview
                   role={cmms.userProfile.role}
                   machines={cmms.machines}
@@ -417,44 +476,64 @@ function CmmsAppShell() {
                   schedules={cmms.schedules}
                   spareParts={cmms.spareParts}
                   alerts={cmms.alerts}
+                  lotoRecords={cmms.lotoRecords}
                   hasMoreTelemetry={cmms.hasMoreTelemetry}
                   loadingMoreTelemetry={cmms.loadingMoreTelemetry}
                   onLoadMoreTelemetry={cmms.loadMoreTelemetry}
                   onSeedData={cmms.seedInitialFacilityData}
                   onSimulateTick={cmms.recordIoTSnapshot}
                   onAcknowledgeAlert={cmms.acknowledgeAlert}
+                  onUpdateAlert={cmms.updateAlert}
+                  onOpenPlantTv={() => setShowPlantTv(true)}
                   onNavigateTab={(tab) => setActiveTab(tab as TabKey)}
                 />
               )}
 
-              {activeTab === 'machines' && (
+              {effectiveTab === 'executive' && isManager && (
+                <ManagerAnalyticsView
+                  role={cmms.userProfile.role}
+                  machines={cmms.machines}
+                  telemetryLogs={cmms.telemetryLogs}
+                  reports={cmms.reports}
+                  schedules={cmms.schedules}
+                  spareParts={cmms.spareParts}
+                  histories={cmms.machineHistories}
+                />
+              )}
+
+              {effectiveTab === 'machines' && (
                 <MachineFleetView
                   role={cmms.userProfile.role}
                   machines={cmms.machines}
                   histories={cmms.machineHistories}
+                  lotoRecords={cmms.lotoRecords}
                   onAddMachine={cmms.addMachine}
                   onUpdateMachinePhoto={cmms.updateMachinePhoto}
                   onUpdateDivision={cmms.updateMachineDivision}
                   onUpdateStatus={cmms.updateMachineStatus}
+                  onUpdateMachineDetails={cmms.updateMachineDetails}
                   onRecordTelemetry={cmms.recordIoTSnapshot}
+                  onIngestTelemetry={cmms.ingestExternalTelemetry}
                   onOpenReportModal={handleOpenReportFromMachine}
                   onOpenHistory={handleOpenHistoryFromMachine}
                   onDeleteMachine={(id) => cmms.deleteRecord('machines', id)}
                 />
               )}
 
-              {activeTab === 'scanner' && (
+              {effectiveTab === 'scanner' && (
                 <EScannerView
                   role={cmms.userProfile.role}
                   machines={cmms.machines}
                   histories={cmms.machineHistories}
+                  lotoRecords={cmms.lotoRecords}
                   onRecordTelemetry={cmms.recordIoTSnapshot}
+                  onUpdateMachineDetails={cmms.updateMachineDetails}
                   onOpenReportModal={handleOpenReportFromMachine}
                   onOpenHistory={handleOpenHistoryFromMachine}
                 />
               )}
 
-              {activeTab === 'reports' && (
+              {effectiveTab === 'reports' && (
                 <DamageReportsView
                   role={cmms.userProfile.role}
                   userProfile={cmms.userProfile}
@@ -470,11 +549,12 @@ function CmmsAppShell() {
                   onSubmitReport={cmms.submitDamageReport}
                   onUpdateStatus={cmms.updateReportStatus}
                   onUpdateReportPhoto={cmms.updateReportPhoto}
+                  onUpdateReport={cmms.updateDamageReport}
                   onDeleteReport={(id) => cmms.deleteRecord('damageReports', id)}
                 />
               )}
 
-              {activeTab === 'schedules' && (
+              {effectiveTab === 'schedules' && (
                 <ServiceSchedulesView
                   role={cmms.userProfile.role}
                   userProfile={cmms.userProfile}
@@ -483,22 +563,30 @@ function CmmsAppShell() {
                   spareParts={cmms.spareParts}
                   onAddSchedule={cmms.addServiceSchedule}
                   onUpdateStatus={cmms.updateScheduleStatus}
+                  onUpdateSchedule={cmms.updateServiceSchedule}
                   onDeleteSchedule={(id) => cmms.deleteRecord('serviceSchedules', id)}
                 />
               )}
 
-              {activeTab === 'parts' && (
+              {effectiveTab === 'parts' && (
                 <SparePartsView
                   role={cmms.userProfile.role}
+                  currentUserUid={cmms.userProfile.uid}
                   machines={cmms.machines}
                   parts={cmms.spareParts}
+                  purchaseRequests={cmms.purchaseRequests}
                   onAddPart={cmms.addSparePart}
                   onAdjustStock={cmms.adjustSparePartStock}
+                  onUpdatePart={cmms.updateSparePart}
                   onDeletePart={(id) => cmms.deleteRecord('spareParts', id)}
+                  onCreatePurchaseRequest={cmms.createPurchaseRequest}
+                  onUpdatePurchaseRequest={cmms.updatePurchaseRequest}
+                  onUpdatePurchaseRequestStatus={cmms.updatePurchaseRequestStatus}
+                  onDeletePurchaseRequest={(id) => cmms.deleteRecord('purchaseRequests', id)}
                 />
               )}
 
-              {activeTab === 'history' && (
+              {effectiveTab === 'history' && (
                 <MachineHistoryView
                   role={cmms.userProfile.role}
                   userProfile={cmms.userProfile}
@@ -517,7 +605,25 @@ function CmmsAppShell() {
                 />
               )}
 
-              {activeTab === 'users' && (
+              {effectiveTab === 'operations' && (
+                <OperationsHubView
+                  role={cmms.userProfile.role}
+                  currentUserUid={cmms.userProfile.uid}
+                  machines={cmms.machines}
+                  lotoRecords={cmms.lotoRecords}
+                  shiftHandovers={cmms.shiftHandovers}
+                  onCreateLoto={cmms.createLotoRecord}
+                  onUpdateLoto={cmms.updateLotoRecord}
+                  onReleaseLoto={cmms.releaseLotoRecord}
+                  onDeleteLoto={(id) => cmms.deleteRecord('lotoRecords', id)}
+                  onCreateHandover={cmms.createShiftHandover}
+                  onUpdateHandover={cmms.updateShiftHandover}
+                  onAcknowledgeHandover={cmms.acknowledgeShiftHandover}
+                  onDeleteHandover={(id) => cmms.deleteRecord('shiftHandovers', id)}
+                />
+              )}
+
+              {effectiveTab === 'users' && (
                 <UserAccessView
                   currentUser={cmms.userProfile}
                   teamUsers={cmms.teamUsers}
@@ -525,6 +631,7 @@ function CmmsAppShell() {
                   pushPermission={pushPermission}
                   onRequestPush={handleRequestPush}
                   onUpdateUserAccess={cmms.updateUserAccess}
+                  onUpdateOwnProfile={cmms.updateOwnProfile}
                 />
               )}
             </Suspense>
@@ -573,10 +680,12 @@ function CmmsAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                activeTab === 'schedules' ||
-                activeTab === 'parts' ||
-                activeTab === 'history' ||
-                activeTab === 'users'
+                effectiveTab === 'executive' ||
+                effectiveTab === 'schedules' ||
+                effectiveTab === 'parts' ||
+                effectiveTab === 'history' ||
+                effectiveTab === 'operations' ||
+                effectiveTab === 'users'
                   ? 'text-indigo-600 dark:text-cyan-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
@@ -610,9 +719,9 @@ function CmmsAppShell() {
               </button>
             </div>
             <nav className="flex-1 space-y-1.5 overflow-y-auto">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = activeTab === item.id;
+                const isActive = effectiveTab === item.id;
                 return (
                   <button
                     key={item.id}
@@ -636,19 +745,46 @@ function CmmsAppShell() {
                         {unacknowledgedCount}
                       </span>
                     )}
+                    {item.id === 'operations' && activeLotoCount > 0 && (
+                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-500 to-rose-500 text-white">
+                        {activeLotoCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowPlantTv(true);
+                }}
+                className="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-cyan-700 dark:text-cyan-300 bg-cyan-50/70 dark:bg-cyan-950/30 border border-cyan-200/70 dark:border-cyan-800/50"
+              >
+                <Monitor className="w-4 h-4 shrink-0" />
+                <span>Mode Layar TV Pabrik</span>
+              </button>
             </nav>
             <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
-              <div>
-                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                  {cmms.userProfile.displayName}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('users');
+                  setMobileMenuOpen(false);
+                }}
+                className="w-full text-left p-2 -mx-2 rounded-xl hover:bg-white/70 dark:hover:bg-slate-800/70 transition-colors flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    {cmms.userProfile.displayName}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {ROLE_LABELS[cmms.userProfile.role]} · {cmms.userProfile.department}
+                  </p>
+                </div>
+                <Pencil className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              </button>
               <PWAInstallButton variant="sidebar" />
               <button
                 type="button"
@@ -661,6 +797,18 @@ function CmmsAppShell() {
             </div>
           </div>
         </div>
+      )}
+
+      {showPlantTv && (
+        <Suspense fallback={null}>
+          <PlantTvModal
+            isOpen={showPlantTv}
+            machines={cmms.machines}
+            alerts={cmms.alerts}
+            lotoRecords={cmms.lotoRecords}
+            onClose={() => setShowPlantTv(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

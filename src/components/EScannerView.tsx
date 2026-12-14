@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   AlertTriangle,
@@ -7,16 +7,21 @@ import {
   CheckCircle2,
   Download,
   History,
+  Lock,
+  Pencil,
   QrCode,
   RefreshCw,
   Search,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   HISTORY_TYPE_META,
+  type LotoRecord,
   MACHINE_STATUS_META,
   type Machine,
   type MachineHistoryEntry,
+  type MachineStatus,
   type UserRole,
 } from '../types/cmms';
 import {
@@ -30,7 +35,22 @@ interface EScannerViewProps {
   role: UserRole;
   machines: Machine[];
   histories?: MachineHistoryEntry[];
+  lotoRecords?: LotoRecord[];
   onRecordTelemetry: (machine: Machine) => Promise<void>;
+  onUpdateMachineDetails?: (
+    machine: Machine,
+    updates: {
+      status?: MachineStatus;
+      nextServiceDate?: string;
+      temperature?: number;
+      vibration?: number;
+      pressure?: number;
+      rpm?: number;
+      powerKw?: number;
+      autoCalcHealth?: boolean;
+      logTelemetry?: boolean;
+    }
+  ) => Promise<void>;
   onOpenReportModal: (machine: Machine) => void;
   onOpenHistory: (machine: Machine) => void;
 }
@@ -39,20 +59,43 @@ export function EScannerView({
   role,
   machines,
   histories = [],
+  lotoRecords = [],
   onRecordTelemetry,
+  onUpdateMachineDetails,
   onOpenReportModal,
   onOpenHistory,
 }: EScannerViewProps) {
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
-  const [matchedMachine, setMatchedMachine] = useState<Machine | null>(null);
+  const [matchedMachineState, setMatchedMachineState] = useState<Machine | null>(null);
   const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
   const [downloadingQr, setDownloadingQr] = useState(false);
+
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editStatus, setEditStatus] = useState<MachineStatus>('operational');
+  const [editNextServiceDate, setEditNextServiceDate] = useState('');
+  const [editTemp, setEditTemp] = useState(44);
+  const [editVib, setEditVib] = useState(1.2);
+  const [editPres, setEditPres] = useState(6.5);
+  const [editRpm, setEditRpm] = useState(2400);
+  const [editPower, setEditPower] = useState(15);
+  const [editLogTelemetry, setEditLogTelemetry] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const matchedMachine = useMemo(() => {
+    if (!matchedMachineState) return null;
+    return machines.find((m) => m.id === matchedMachineState.id) || matchedMachineState;
+  }, [matchedMachineState, machines]);
+
+  const activeLoto = useMemo(() => {
+    if (!matchedMachine) return null;
+    return lotoRecords.find((r) => r.machineId === matchedMachine.id && r.status === 'active') || null;
+  }, [lotoRecords, matchedMachine]);
 
   const canOperateSensors =
     role === 'admin' || role === 'manager' || role === 'supervisor' || role === 'technician';
@@ -67,7 +110,7 @@ export function EScannerView({
           candidates.includes(m.code.toLowerCase()) ||
           candidates.includes(m.id.toLowerCase())
       ) || null;
-    setMatchedMachine(found);
+    setMatchedMachineState(found);
     if (!found) {
       setScanError(`Kode "${displayCode}" tidak cocok dengan aset mesin terdaftar.`);
     } else {
@@ -156,10 +199,43 @@ export function EScannerView({
     setSyncing(true);
     try {
       await onRecordTelemetry(matchedMachine);
-      const updated = machines.find((m) => m.id === matchedMachine.id);
-      if (updated) setMatchedMachine(updated);
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const openQuickEdit = () => {
+    if (!matchedMachine) return;
+    setEditStatus(matchedMachine.status);
+    setEditNextServiceDate(matchedMachine.nextServiceDate || new Date().toISOString().slice(0, 10));
+    setEditTemp(matchedMachine.temperature);
+    setEditVib(matchedMachine.vibration);
+    setEditPres(matchedMachine.pressure);
+    setEditRpm(matchedMachine.rpm);
+    setEditPower(matchedMachine.powerKw);
+    setEditLogTelemetry(true);
+    setShowEditModal(true);
+  };
+
+  const handleSaveQuickEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!matchedMachine || !onUpdateMachineDetails) return;
+    setSavingEdit(true);
+    try {
+      await onUpdateMachineDetails(matchedMachine, {
+        status: editStatus,
+        nextServiceDate: editNextServiceDate,
+        temperature: editTemp,
+        vibration: editVib,
+        pressure: editPres,
+        rpm: editRpm,
+        powerKw: editPower,
+        autoCalcHealth: true,
+        logTelemetry: editLogTelemetry,
+      });
+      setShowEditModal(false);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -325,6 +401,20 @@ export function EScannerView({
                 </div>
               </div>
 
+              {activeLoto && (
+                <div className="p-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 dark:from-rose-950/50 dark:via-amber-950/40 dark:to-orange-950/40 flex items-start gap-3">
+                  <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <div className="text-xs text-rose-900 dark:text-rose-100">
+                    <p className="font-bold">
+                      PERINGATAN LOTO AKTIF: Tag {activeLoto.tagNumber} — JANGAN NYALAKAN MESIN
+                    </p>
+                    <p className="mt-0.5 text-rose-800 dark:text-rose-200">
+                      Titik isolasi: {activeLoto.isolationPoint} · Dikunci oleh {activeLoto.lockedByName} ({activeLoto.reason})
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 <div>
                   <span className="text-xs text-slate-500 dark:text-slate-400">Suhu Sensor</span>
@@ -436,15 +526,27 @@ export function EScannerView({
                   Lapor Kerusakan + Foto
                 </button>
                 {canOperateSensors && (
-                  <button
-                    type="button"
-                    disabled={syncing}
-                    onClick={handleSync}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl grad-btn-primary text-white text-xs font-semibold"
-                  >
-                    <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-                    Catat Telemetry Saat Ini
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={handleSync}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl grad-btn-primary text-white text-xs font-semibold"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+                      Catat Telemetry Saat Ini
+                    </button>
+                    {onUpdateMachineDetails && (
+                      <button
+                        type="button"
+                        onClick={openQuickEdit}
+                        className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 surface-glass hover:border-indigo-300 text-xs font-medium text-slate-800 dark:text-slate-100 transition-colors"
+                      >
+                        <Pencil className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        Edit Data & Sensor
+                      </button>
+                    )}
+                  </>
                 )}
                 <button
                   type="button"
@@ -498,6 +600,163 @@ export function EScannerView({
           )}
         </div>
       </div>
+
+      {showEditModal && matchedMachine && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl surface-glass border border-slate-200/80 dark:border-slate-800/80 p-6 my-8 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Edit Status & Sensor — {matchedMachine.code}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {matchedMachine.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveQuickEdit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Status Mesin
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as MachineStatus)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  >
+                    {(Object.keys(MACHINE_STATUS_META) as MachineStatus[]).map((k) => (
+                      <option key={k} value={k}>
+                        {MACHINE_STATUS_META[k].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Jadwal Servis Berikutnya
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editNextServiceDate}
+                    onChange={(e) => setEditNextServiceDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Suhu (°C)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={-50}
+                    max={500}
+                    value={editTemp}
+                    onChange={(e) => setEditTemp(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Vibrasi (mm/s)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={200}
+                    value={editVib}
+                    onChange={(e) => setEditVib(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Tekanan (Bar)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    max={10000}
+                    value={editPres}
+                    onChange={(e) => setEditPres(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Putaran (RPM)
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min={0}
+                    max={100000}
+                    value={editRpm}
+                    onChange={(e) => setEditRpm(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Beban Daya (kW)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    max={10000}
+                    value={editPower}
+                    onChange={(e) => setEditPower(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editLogTelemetry}
+                  onChange={(e) => setEditLogTelemetry(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Catat pembacaan ke Log Telemetry grafik & hitung Health Score otomatis</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-xl grad-btn-primary disabled:opacity-60 text-white text-sm font-semibold"
+                >
+                  {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

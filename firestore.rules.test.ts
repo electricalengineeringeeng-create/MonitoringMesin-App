@@ -14,5 +14,8 @@ export const dirtyDozenCases = [
   { id: 9, name: 'ID Poisoning (>128 chars)', path: 'machines/' + 'a'.repeat(200), method: 'create', expect: 'PERMISSION_DENIED' },
   { id: 10, name: 'Terminal State Bypass (closed report)', path: 'damageReports/r1', method: 'update', role: 'technician', expect: 'PERMISSION_DENIED' },
   { id: 11, name: 'Timestamp Forgery', path: 'telemetryLogs/t1', method: 'create', clientTimestamp: true, expect: 'PERMISSION_DENIED' },
-  { id: 12, name: 'Unauthenticated List Query', path: 'damageReports', method: 'list', unauthenticated: true, expect: 'PERMISSION_DENIED' }
+  { id: 12, name: 'Unauthenticated List Query', path: 'damageReports', method: 'list', unauthenticated: true, expect: 'PERMISSION_DENIED' },
+  { id: 13, name: 'Unauthorized PR Approval by Staff', path: 'purchaseRequests/pr1', method: 'update', role: 'staff', targetStatus: 'approved', expect: 'PERMISSION_DENIED' },
+  { id: 14, name: 'Released LOTO Modification by Technician', path: 'lotoRecords/l1', method: 'update', role: 'technician', existingStatus: 'released', expect: 'PERMISSION_DENIED' }
 ];
+

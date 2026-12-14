@@ -37,16 +37,22 @@ import {
   type EmergencyAlert,
   FIELD_LIMITS,
   formatIdSafe,
+  type LotoHazardType,
+  type LotoRecord,
   type Machine,
   MACHINE_PHOTO_PRESETS,
   type MachineHistoryEntry,
   type MachineHistoryType,
   type MachineStatus,
   type MaintenanceType,
+  type PurchaseRequest,
+  type PurchaseRequestStatus,
   type ReportSeverity,
   type ReportStatus,
   type ScheduleStatus,
   type ServiceSchedule,
+  type ShiftHandover,
+  type ShiftName,
   type SparePart,
   type TelemetryLog,
   type UserProfile,
@@ -85,6 +91,9 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
   const [alerts, setAlerts] = useState<EmergencyAlert[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [teamUsers, setTeamUsers] = useState<UserProfile[]>([]);
+  const [lotoRecords, setLotoRecords] = useState<LotoRecord[]>([]);
+  const [shiftHandovers, setShiftHandovers] = useState<ShiftHandover[]>([]);
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [hasPendingSync, setHasPendingSync] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -98,6 +107,8 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
   decryptedNotesRef.current = decryptedNotes;
   const historiesRef = useRef<MachineHistoryEntry[]>([]);
   historiesRef.current = machineHistories;
+  const sparePartsRef = useRef<SparePart[]>([]);
+  sparePartsRef.current = spareParts;
 
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
   const initialAlertsLoadedRef = useRef(false);
@@ -167,15 +178,18 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
       } else {
         const data = snap.data() as UserProfile;
         let privateEmail = firebaseUser.email || undefined;
+        let privatePhone: string | undefined;
         try {
           const privSnap = await getDoc(doc(db, 'users', firebaseUser.uid, 'private', 'info'));
           if (privSnap.exists()) {
-            privateEmail = (privSnap.data() as { email?: string }).email || privateEmail;
+            const privData = privSnap.data() as { email?: string; phone?: string };
+            privateEmail = privData.email || privateEmail;
+            privatePhone = privData.phone || undefined;
           }
         } catch {
           // Optional private info lookup
         }
-        setUserProfile({ ...data, uid: firebaseUser.uid, email: privateEmail });
+        setUserProfile({ ...data, uid: firebaseUser.uid, email: privateEmail, phone: privatePhone });
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Gagal memuat profil pengguna.';
@@ -380,6 +394,45 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     } else if (userProfileRef.current) {
       setTeamUsers([userProfileRef.current]);
     }
+
+    // LOTO Records
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'lotoRecords'), orderBy('createdAt', 'desc'), limit(60)),
+        (snap) => {
+          setLotoRecords(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LotoRecord, 'id'>) }))
+          );
+        },
+        (err) => reportFirestoreFailure(err, OperationType.LIST, 'lotoRecords')
+      )
+    );
+
+    // Shift Handovers
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'shiftHandovers'), orderBy('createdAt', 'desc'), limit(60)),
+        (snap) => {
+          setShiftHandovers(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ShiftHandover, 'id'>) }))
+          );
+        },
+        (err) => reportFirestoreFailure(err, OperationType.LIST, 'shiftHandovers')
+      )
+    );
+
+    // Purchase Requests
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'purchaseRequests'), orderBy('createdAt', 'desc'), limit(60)),
+        (snap) => {
+          setPurchaseRequests(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PurchaseRequest, 'id'>) }))
+          );
+        },
+        (err) => reportFirestoreFailure(err, OperationType.LIST, 'purchaseRequests')
+      )
+    );
 
     // Track Firestore offline cache write synchronization
     unsubs.push(
@@ -1009,6 +1062,162 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     [authUser, writeAuditLog, reportFirestoreFailure]
   );
 
+  const updateMachineDetails = useCallback(
+    async (
+      machine: Machine,
+      updates: {
+        barcode?: string;
+        name?: string;
+        division?: string;
+        category?: string;
+        location?: string;
+        status?: MachineStatus;
+        lastServiceDate?: string;
+        nextServiceDate?: string;
+        serviceIntervalDays?: number;
+        imageUrl?: string;
+        temperature?: number;
+        vibration?: number;
+        pressure?: number;
+        rpm?: number;
+        powerKw?: number;
+        healthScore?: number;
+        autoCalcHealth?: boolean;
+        logTelemetry?: boolean;
+      }
+    ) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setHasPendingSync(true);
+      }
+
+      const isAdminOrManager = userProfile.role === 'admin' || userProfile.role === 'manager';
+      const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+
+      const temp = Number(
+        clamp(Number.isFinite(Number(updates.temperature)) ? Number(updates.temperature) : machine.temperature, -50, 500).toFixed(1)
+      );
+      const vib = Number(
+        clamp(Number.isFinite(Number(updates.vibration)) ? Number(updates.vibration) : machine.vibration, 0, 200).toFixed(2)
+      );
+      const pres = Number(
+        clamp(Number.isFinite(Number(updates.pressure)) ? Number(updates.pressure) : machine.pressure, 0, 10000).toFixed(1)
+      );
+      const rpm = Math.round(
+        clamp(Number.isFinite(Number(updates.rpm)) ? Number(updates.rpm) : machine.rpm, 0, 100000)
+      );
+      const powerKw = Number(
+        clamp(Number.isFinite(Number(updates.powerKw)) ? Number(updates.powerKw) : machine.powerKw, 0, 10000).toFixed(1)
+      );
+
+      let healthScore = Math.round(
+        clamp(Number.isFinite(Number(updates.healthScore)) ? Number(updates.healthScore) : machine.healthScore, 0, 100)
+      );
+      if (updates.autoCalcHealth) {
+        const calc = 100 - Math.max(0, temp - 45) * 0.9 - Math.max(0, vib - 1.5) * 6.5;
+        healthScore = Math.round(clamp(calc, 15, 100));
+      }
+
+      const status: MachineStatus = updates.status ?? machine.status;
+
+      try {
+        let resolvedImageUrl = (updates.imageUrl ?? machine.imageUrl ?? '').trim();
+        if (resolvedImageUrl.startsWith('data:image/')) {
+          resolvedImageUrl = await uploadPhotoToStorage(
+            'machine-photos',
+            machine.id,
+            authUser.uid,
+            resolvedImageUrl
+          );
+        }
+
+        const payload: Record<string, unknown> = {
+          status,
+          healthScore,
+          temperature: temp,
+          vibration: vib,
+          pressure: pres,
+          rpm,
+          powerKw,
+          lastServiceDate: (updates.lastServiceDate ?? machine.lastServiceDate).slice(0, 20),
+          nextServiceDate: (updates.nextServiceDate ?? machine.nextServiceDate).slice(0, 20),
+          imageUrl: resolvedImageUrl.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX),
+          updatedAt: serverTimestamp(),
+        };
+
+        let resolvedName = machine.name;
+        if (isAdminOrManager) {
+          if (updates.barcode !== undefined) {
+            const cleaned = formatIdSafe(updates.barcode.toUpperCase()).slice(0, FIELD_LIMITS.BARCODE_MAX);
+            payload.barcode = cleaned.length >= 3 ? cleaned : `${cleaned}-01`;
+          }
+          if (updates.name !== undefined) {
+            const safeName = updates.name.trim().slice(0, FIELD_LIMITS.NAME_MAX);
+            if (safeName.length < 2) {
+              setActionError('Nama mesin minimal 2 karakter.');
+              return;
+            }
+            payload.name = safeName;
+            resolvedName = safeName;
+          }
+          if (updates.division !== undefined) {
+            const safeDiv = (updates.division.trim().length >= 2 ? updates.division.trim() : 'Divisi Umum').slice(0, 80);
+            payload.division = safeDiv;
+          }
+          if (updates.category !== undefined) {
+            const safeCat = (updates.category.trim().length >= 2 ? updates.category.trim() : 'Umum').slice(
+              0,
+              FIELD_LIMITS.CATEGORY_MAX
+            );
+            payload.category = safeCat;
+          }
+          if (updates.location !== undefined) {
+            const safeLoc = (updates.location.trim().length >= 2 ? updates.location.trim() : 'Lantai Pabrik').slice(
+              0,
+              FIELD_LIMITS.LOCATION_MAX
+            );
+            payload.location = safeLoc;
+          }
+          if (updates.serviceIntervalDays !== undefined) {
+            payload.serviceIntervalDays = Math.round(
+              clamp(Number(updates.serviceIntervalDays) || 30, 1, 3650)
+            );
+          }
+        }
+
+        await updateDoc(doc(db, 'machines', machine.id), payload);
+
+        if (updates.logTelemetry) {
+          const dateKey = new Date().toISOString().slice(0, 10);
+          await addDoc(collection(db, 'telemetryLogs'), {
+            machineId: machine.id,
+            machineName: resolvedName.slice(0, FIELD_LIMITS.NAME_MAX),
+            temperature: temp,
+            vibration: vib,
+            pressure: pres,
+            rpm,
+            powerKw,
+            healthScore,
+            dateKey,
+            recordedBy: authUser.uid,
+            recordedAt: serverTimestamp(),
+          });
+        }
+
+        await writeAuditLog(
+          'UPDATE_MACHINE',
+          'machines',
+          machine.id,
+          `Memperbarui data mesin ${machine.code} (${resolvedName}) — Status: ${status}, Suhu: ${temp}°C, Vibrasi: ${vib} mm/s`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `machines/${machine.id}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
   const recordIoTSnapshot = useCallback(
     async (
       machine: Machine,
@@ -1094,6 +1303,92 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
               updatedAt: serverTimestamp(),
             });
           }
+        }
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `machines/${machine.id}`);
+      }
+    },
+    [authUser, reportFirestoreFailure]
+  );
+
+  const ingestExternalTelemetry = useCallback(
+    async (
+      machine: Machine,
+      reading: {
+        temperature?: number;
+        vibration?: number;
+        pressure?: number;
+        rpm?: number;
+        powerKw?: number;
+      },
+      sourceLabel = 'Gateway IoT'
+    ) => {
+      if (!authUser) return;
+      const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+      const temp = Number(
+        clamp(Number.isFinite(Number(reading.temperature)) ? Number(reading.temperature) : machine.temperature, -50, 500).toFixed(1)
+      );
+      const vib = Number(
+        clamp(Number.isFinite(Number(reading.vibration)) ? Number(reading.vibration) : machine.vibration, 0, 200).toFixed(2)
+      );
+      const pres = Number(
+        clamp(Number.isFinite(Number(reading.pressure)) ? Number(reading.pressure) : machine.pressure, 0, 10000).toFixed(1)
+      );
+      const rpm = Math.round(
+        clamp(Number.isFinite(Number(reading.rpm)) ? Number(reading.rpm) : machine.rpm, 0, 100000)
+      );
+      const powerKw = Number(
+        clamp(Number.isFinite(Number(reading.powerKw)) ? Number(reading.powerKw) : machine.powerKw, 0, 10000).toFixed(1)
+      );
+
+      let healthScore = 100 - Math.max(0, temp - 45) * 0.9 - Math.max(0, vib - 1.5) * 6.5;
+      healthScore = Math.max(15, Math.min(100, Math.round(healthScore)));
+
+      let status: MachineStatus = machine.status === 'maintenance' ? 'maintenance' : 'operational';
+      if (status !== 'maintenance') {
+        if (temp >= 78 || vib >= 6.5 || healthScore < 60) status = 'critical';
+        else if (temp >= 65 || vib >= 4.0 || healthScore < 80) status = 'warning';
+        else status = 'operational';
+      }
+
+      const dateKey = new Date().toISOString().slice(0, 10);
+      try {
+        await updateDoc(doc(db, 'machines', machine.id), {
+          temperature: temp,
+          vibration: vib,
+          pressure: pres,
+          rpm,
+          powerKw,
+          healthScore,
+          status,
+          updatedAt: serverTimestamp(),
+        });
+
+        await addDoc(collection(db, 'telemetryLogs'), {
+          machineId: machine.id,
+          machineName: machine.name,
+          temperature: temp,
+          vibration: vib,
+          pressure: pres,
+          rpm,
+          powerKw,
+          healthScore,
+          dateKey,
+          recordedBy: authUser.uid,
+          recordedAt: serverTimestamp(),
+        });
+
+        if (status === 'critical') {
+          await addDoc(collection(db, 'alerts'), {
+            machineId: machine.id,
+            machineName: machine.name,
+            severity: 'emergency',
+            message: `[${sourceLabel}] Anomali IoT: Suhu ${temp}°C, Vibrasi ${vib} mm/s (Health ${healthScore}%).`,
+            acknowledged: false,
+            createdBy: authUser.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         }
       } catch (err) {
         reportFirestoreFailure(err, OperationType.UPDATE, `machines/${machine.id}`);
@@ -1307,6 +1602,158 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     [authUser, writeAuditLog, reportFirestoreFailure]
   );
 
+  const updateDamageReport = useCallback(
+    async (
+      report: DamageReport,
+      updates: {
+        title?: string;
+        severity?: ReportSeverity;
+        description?: string;
+        status?: ReportStatus;
+        assignedTo?: string;
+        resolutionNote?: string;
+        partsUsedSummary?: string;
+        repairMinutes?: number;
+        photoDataUrl?: string;
+      }
+    ) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setHasPendingSync(true);
+      }
+
+      const isAdminOrManager = userProfile.role === 'admin' || userProfile.role === 'manager';
+      const isTechnicianOrSup =
+        userProfile.role === 'supervisor' || userProfile.role === 'technician';
+      const isOpenReporter = report.reporterId === authUser.uid && report.status === 'open';
+
+      try {
+        let resolvedPhotoUrl =
+          updates.photoDataUrl !== undefined ? updates.photoDataUrl.trim() : undefined;
+        if (resolvedPhotoUrl && resolvedPhotoUrl.startsWith('data:image/')) {
+          resolvedPhotoUrl = await uploadDamagePhotoToStorage(
+            report.machineId,
+            authUser.uid,
+            resolvedPhotoUrl
+          );
+        }
+
+        let encryptedPayload: string | undefined;
+        if (updates.description !== undefined && updates.description.trim().length > 0) {
+          const linkedMachine = machines.find((m) => m.id === report.machineId);
+          const divisionKey = getDivisionPassphrase(linkedMachine?.division, e2eePassphrase);
+          encryptedPayload = await encryptPayloadE2EE(updates.description.trim(), divisionKey);
+        }
+
+        const safeTitle =
+          updates.title !== undefined
+            ? updates.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX)
+            : undefined;
+        if (safeTitle !== undefined && safeTitle.length < 3) {
+          setActionError('Judul kerusakan minimal 3 karakter.');
+          return;
+        }
+
+        if (isAdminOrManager) {
+          const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+          if (safeTitle !== undefined) payload.title = safeTitle;
+          if (updates.severity !== undefined) payload.severity = updates.severity;
+          if (encryptedPayload !== undefined) {
+            payload.encryptedPayload = encryptedPayload;
+            payload.isEncrypted = true;
+          }
+          if (resolvedPhotoUrl !== undefined) {
+            payload.photoDataUrl = resolvedPhotoUrl.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX);
+          }
+          if (updates.status !== undefined) payload.status = updates.status;
+          if (updates.assignedTo !== undefined) {
+            payload.assignedTo = updates.assignedTo.trim().slice(0, 120);
+          }
+          if (updates.resolutionNote !== undefined) {
+            payload.resolutionNote = updates.resolutionNote.trim().slice(0, FIELD_LIMITS.NOTES_MAX);
+          }
+          if (updates.partsUsedSummary !== undefined) {
+            payload.partsUsedSummary = updates.partsUsedSummary.trim().slice(0, 300);
+          }
+          if (updates.repairMinutes !== undefined && Number.isFinite(updates.repairMinutes)) {
+            payload.repairMinutes = Math.max(
+              0,
+              Math.min(100000, Math.round(updates.repairMinutes))
+            );
+          }
+          await updateDoc(doc(db, 'damageReports', report.id), payload);
+        } else {
+          if (isOpenReporter) {
+            const reporterPayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+            let hasReporterChanges = false;
+            if (safeTitle !== undefined && safeTitle !== report.title) {
+              reporterPayload.title = safeTitle;
+              hasReporterChanges = true;
+            }
+            if (updates.severity !== undefined && updates.severity !== report.severity) {
+              reporterPayload.severity = updates.severity;
+              hasReporterChanges = true;
+            }
+            if (encryptedPayload !== undefined) {
+              reporterPayload.encryptedPayload = encryptedPayload;
+              hasReporterChanges = true;
+            }
+            if (resolvedPhotoUrl !== undefined && !isTechnicianOrSup) {
+              reporterPayload.photoDataUrl = resolvedPhotoUrl.slice(
+                0,
+                FIELD_LIMITS.PHOTO_DATA_URL_MAX
+              );
+              hasReporterChanges = true;
+            }
+            if (hasReporterChanges) {
+              await updateDoc(doc(db, 'damageReports', report.id), reporterPayload);
+            }
+          }
+
+          if (isTechnicianOrSup) {
+            const techPayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+            if (updates.status !== undefined) techPayload.status = updates.status;
+            if (updates.assignedTo !== undefined) {
+              techPayload.assignedTo = updates.assignedTo.trim().slice(0, 120);
+            }
+            if (updates.resolutionNote !== undefined) {
+              techPayload.resolutionNote = updates.resolutionNote
+                .trim()
+                .slice(0, FIELD_LIMITS.NOTES_MAX);
+            }
+            if (updates.partsUsedSummary !== undefined) {
+              techPayload.partsUsedSummary = updates.partsUsedSummary.trim().slice(0, 300);
+            }
+            if (updates.repairMinutes !== undefined && Number.isFinite(updates.repairMinutes)) {
+              techPayload.repairMinutes = Math.max(
+                0,
+                Math.min(100000, Math.round(updates.repairMinutes))
+              );
+            }
+            if (resolvedPhotoUrl !== undefined) {
+              techPayload.photoDataUrl = resolvedPhotoUrl.slice(
+                0,
+                FIELD_LIMITS.PHOTO_DATA_URL_MAX
+              );
+            }
+            await updateDoc(doc(db, 'damageReports', report.id), techPayload);
+          }
+        }
+
+        await writeAuditLog(
+          'UPDATE_DAMAGE_REPORT',
+          'damageReports',
+          report.id,
+          `Memperbarui laporan kerusakan ${report.machineCode}: ${safeTitle || report.title}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `damageReports/${report.id}`);
+      }
+    },
+    [authUser, userProfile, machines, e2eePassphrase, writeAuditLog, reportFirestoreFailure]
+  );
+
   const addServiceSchedule = useCallback(
     async (input: {
       machine: Machine;
@@ -1493,6 +1940,74 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     [authUser, machines, writeAuditLog, reportFirestoreFailure]
   );
 
+  const updateServiceSchedule = useCallback(
+    async (
+      schedule: ServiceSchedule,
+      updates: {
+        title?: string;
+        maintenanceType?: MaintenanceType;
+        dueDate?: string;
+        priority?: 'normal' | 'urgent';
+        status?: ScheduleStatus;
+        assignedTo?: string;
+        notes?: string;
+      }
+    ) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setHasPendingSync(true);
+      }
+      const isSupervisorOrAbove =
+        userProfile.role === 'admin' ||
+        userProfile.role === 'manager' ||
+        userProfile.role === 'supervisor';
+
+      try {
+        const payload: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+
+        if (isSupervisorOrAbove) {
+          if (updates.title !== undefined) {
+            const safeTitle = updates.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+            if (safeTitle.length < 3) {
+              setActionError('Nama tugas servis minimal 3 karakter.');
+              return;
+            }
+            payload.title = safeTitle;
+          }
+          if (updates.maintenanceType !== undefined) payload.maintenanceType = updates.maintenanceType;
+          if (updates.dueDate !== undefined) payload.dueDate = updates.dueDate.slice(0, 20);
+          if (updates.priority !== undefined) payload.priority = updates.priority;
+          if (updates.status !== undefined) payload.status = updates.status;
+          if (updates.assignedTo !== undefined) {
+            payload.assignedTo = updates.assignedTo.trim().slice(0, 120);
+          }
+          if (updates.notes !== undefined) {
+            payload.notes = updates.notes.trim().slice(0, FIELD_LIMITS.NOTES_MAX);
+          }
+        } else {
+          if (updates.status !== undefined) payload.status = updates.status;
+          if (updates.notes !== undefined) {
+            payload.notes = updates.notes.trim().slice(0, FIELD_LIMITS.NOTES_MAX);
+          }
+        }
+
+        await updateDoc(doc(db, 'serviceSchedules', schedule.id), payload);
+        await writeAuditLog(
+          'UPDATE_SCHEDULE',
+          'serviceSchedules',
+          schedule.id,
+          `Memperbarui jadwal servis ${schedule.machineCode}: ${(updates.title || schedule.title).slice(0, 120)}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `serviceSchedules/${schedule.id}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
   const addSparePart = useCallback(
     async (input: {
       partNumber: string;
@@ -1567,6 +2082,87 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     [authUser, writeAuditLog, reportFirestoreFailure]
   );
 
+  const updateSparePart = useCallback(
+    async (
+      part: SparePart,
+      updates: {
+        name?: string;
+        category?: string;
+        stock?: number;
+        minStock?: number;
+        unit?: string;
+        unitPrice?: number;
+        location?: string;
+        compatibleMachines?: string[];
+      }
+    ) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      const isAdminOrManager = userProfile.role === 'admin' || userProfile.role === 'manager';
+
+      try {
+        const nextStock = Math.max(
+          0,
+          Math.min(1000000, Math.round(Number(updates.stock ?? part.stock) || 0))
+        );
+
+        const payload: Record<string, unknown> = {
+          stock: nextStock,
+          updatedBy: authUser.uid,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (isAdminOrManager) {
+          if (updates.name !== undefined) {
+            const safeName = updates.name.trim().slice(0, 120);
+            if (safeName.length < 2) {
+              setActionError('Nama suku cadang minimal 2 karakter.');
+              return;
+            }
+            payload.name = safeName;
+          }
+          if (updates.category !== undefined) {
+            payload.category = (
+              updates.category.trim().length >= 2 ? updates.category.trim() : 'Umum'
+            ).slice(0, 60);
+          }
+          if (updates.minStock !== undefined) {
+            payload.minStock = Math.max(
+              0,
+              Math.min(100000, Math.round(Number(updates.minStock) || 0))
+            );
+          }
+          if (updates.unit !== undefined) {
+            payload.unit = (updates.unit.trim() || 'pcs').slice(0, 24);
+          }
+          if (updates.unitPrice !== undefined) {
+            payload.unitPrice = Math.max(
+              0,
+              Math.min(1000000000, Math.round(Number(updates.unitPrice) || 0))
+            );
+          }
+          if (updates.location !== undefined) {
+            payload.location = (updates.location.trim() || 'Rak Umum').slice(0, 80);
+          }
+          if (updates.compatibleMachines !== undefined) {
+            payload.compatibleMachines = updates.compatibleMachines.slice(0, 20);
+          }
+        }
+
+        await updateDoc(doc(db, 'spareParts', part.id), payload);
+        await writeAuditLog(
+          'UPDATE_SPARE_PART',
+          'spareParts',
+          part.id,
+          `Memperbarui suku cadang ${part.partNumber} (Stok: ${nextStock} ${updates.unit || part.unit})`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `spareParts/${part.id}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
   const acknowledgeAlert = useCallback(
     async (alertId: string) => {
       if (!userProfile) return;
@@ -1585,11 +2181,60 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     [userProfile, writeAuditLog, reportFirestoreFailure]
   );
 
+  const updateAlert = useCallback(
+    async (
+      alertId: string,
+      updates: { severity: 'warning' | 'emergency'; message: string; acknowledged?: boolean }
+    ) => {
+      if (!userProfile) return;
+      setActionError(null);
+      const safeMessage = updates.message.trim().slice(0, FIELD_LIMITS.MESSAGE_MAX);
+      if (safeMessage.length < 3) {
+        setActionError('Pesan peringatan minimal 3 karakter.');
+        return;
+      }
+      try {
+        const payload: Record<string, unknown> = {
+          severity: updates.severity,
+          message: safeMessage,
+          updatedAt: serverTimestamp(),
+        };
+        if (updates.acknowledged !== undefined) {
+          payload.acknowledged = updates.acknowledged;
+          if (updates.acknowledged) {
+            payload.acknowledgedBy = userProfile.displayName.slice(0, 120);
+          }
+        }
+        await updateDoc(doc(db, 'alerts', alertId), payload);
+        await writeAuditLog(
+          'UPDATE_ALERT',
+          'alerts',
+          alertId,
+          `Memperbarui alert ${alertId}: ${safeMessage.slice(0, 120)}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `alerts/${alertId}`);
+      }
+    },
+    [userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
   const updateUserAccess = useCallback(
-    async (targetUid: string, updates: { role?: UserRole; department?: string; isActive?: boolean }) => {
+    async (
+      targetUid: string,
+      updates: { displayName?: string; role?: UserRole; department?: string; isActive?: boolean }
+    ) => {
       setActionError(null);
       try {
         const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+        if (updates.displayName !== undefined) {
+          const safeName = updates.displayName.trim().slice(0, 100);
+          if (safeName.length < 1) {
+            setActionError('Nama tampilan pengguna tidak boleh kosong.');
+            return;
+          }
+          payload.displayName = safeName;
+        }
         if (updates.role !== undefined) payload.role = updates.role;
         if (updates.department !== undefined) payload.department = updates.department.slice(0, 80);
         if (updates.isActive !== undefined) payload.isActive = updates.isActive;
@@ -1605,6 +2250,67 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
       }
     },
     [writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updateOwnProfile = useCallback(
+    async (updates: { displayName: string; department: string; phone?: string }) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      const safeName = updates.displayName.trim().slice(0, 100);
+      const safeDept = (updates.department.trim() || userProfile.department || 'Umum').slice(0, 80);
+      const safePhone = (updates.phone || '').trim().slice(0, 32);
+      if (safeName.length < 1) {
+        setActionError('Nama tampilan tidak boleh kosong.');
+        return;
+      }
+
+      try {
+        await updateDoc(doc(db, 'users', authUser.uid), {
+          displayName: safeName,
+          department: safeDept,
+          updatedAt: serverTimestamp(),
+        });
+
+        const privRef = doc(db, 'users', authUser.uid, 'private', 'info');
+        const privSnap = await getDoc(privRef);
+        const safeEmail = (userProfile.email || authUser.email || 'user@plant.local').slice(0, 160);
+        if (privSnap.exists()) {
+          await updateDoc(privRef, {
+            email: safeEmail,
+            phone: safePhone,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(privRef, {
+            uid: authUser.uid,
+            email: safeEmail,
+            phone: safePhone,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        setUserProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                displayName: safeName,
+                department: safeDept,
+                phone: safePhone || undefined,
+              }
+            : prev
+        );
+
+        await writeAuditLog(
+          'UPDATE_OWN_PROFILE',
+          'users',
+          authUser.uid,
+          `Memperbarui profil pribadi (${safeName} · ${safeDept})`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `users/${authUser.uid}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
   );
 
   const addMachineHistory = useCallback(
@@ -1738,6 +2444,384 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
   );
 
+  const createLotoRecord = useCallback(
+    async (input: {
+      machine: Machine;
+      tagNumber: string;
+      isolationPoint: string;
+      hazardType: LotoHazardType;
+      reason: string;
+      photoDataUrl?: string;
+      setMachineMaintenance?: boolean;
+    }) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      const safeTag = input.tagNumber.trim().slice(0, 40);
+      const safeIso = input.isolationPoint.trim().slice(0, 120);
+      const safeReason = input.reason.trim().slice(0, 400);
+      if (safeTag.length < 2 || safeIso.length < 2 || safeReason.length < 3) {
+        setActionError('Nomor tag, titik isolasi, dan alasan LOTO harus diisi lengkap.');
+        return;
+      }
+
+      try {
+        let resolvedPhoto = input.photoDataUrl?.trim() || '';
+        if (resolvedPhoto.startsWith('data:image/')) {
+          resolvedPhoto = await uploadPhotoToStorage(
+            'loto-photos',
+            input.machine.id,
+            authUser.uid,
+            resolvedPhoto
+          );
+        }
+
+        const refDoc = await addDoc(collection(db, 'lotoRecords'), {
+          machineId: input.machine.id,
+          machineCode: input.machine.code.slice(0, FIELD_LIMITS.MACHINE_CODE_MAX),
+          machineName: input.machine.name.slice(0, FIELD_LIMITS.NAME_MAX),
+          tagNumber: safeTag,
+          isolationPoint: safeIso,
+          hazardType: input.hazardType,
+          reason: safeReason,
+          status: 'active',
+          lockedByUid: authUser.uid,
+          lockedByName: userProfile.displayName.slice(0, 120),
+          photoDataUrl: resolvedPhoto.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (input.setMachineMaintenance) {
+          await updateDoc(doc(db, 'machines', input.machine.id), {
+            status: 'maintenance',
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await writeAuditLog(
+          'LOTO_LOCK',
+          'lotoRecords',
+          refDoc.id,
+          `Pasang LOTO ${safeTag} pada ${input.machine.code} (${safeIso})`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.CREATE, 'lotoRecords');
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updateLotoRecord = useCallback(
+    async (
+      record: LotoRecord,
+      updates: {
+        tagNumber?: string;
+        isolationPoint?: string;
+        hazardType?: LotoHazardType;
+        reason?: string;
+        photoDataUrl?: string;
+      }
+    ) => {
+      if (!authUser) return;
+      setActionError(null);
+      try {
+        let resolvedPhoto = updates.photoDataUrl !== undefined ? updates.photoDataUrl.trim() : record.photoDataUrl || '';
+        if (resolvedPhoto.startsWith('data:image/')) {
+          resolvedPhoto = await uploadPhotoToStorage(
+            'loto-photos',
+            record.machineId,
+            authUser.uid,
+            resolvedPhoto
+          );
+        }
+        const payload: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+        if (updates.tagNumber !== undefined) payload.tagNumber = updates.tagNumber.trim().slice(0, 40);
+        if (updates.isolationPoint !== undefined) payload.isolationPoint = updates.isolationPoint.trim().slice(0, 120);
+        if (updates.hazardType !== undefined) payload.hazardType = updates.hazardType;
+        if (updates.reason !== undefined) payload.reason = updates.reason.trim().slice(0, 400);
+        if (updates.photoDataUrl !== undefined) payload.photoDataUrl = resolvedPhoto.slice(0, FIELD_LIMITS.PHOTO_DATA_URL_MAX);
+
+        await updateDoc(doc(db, 'lotoRecords', record.id), payload);
+        await writeAuditLog(
+          'LOTO_UPDATE',
+          'lotoRecords',
+          record.id,
+          `Memperbarui LOTO ${record.machineCode} (${updates.tagNumber || record.tagNumber})`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `lotoRecords/${record.id}`);
+      }
+    },
+    [authUser, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const releaseLotoRecord = useCallback(
+    async (record: LotoRecord, releaseNotes: string, restoreOperational = true) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      try {
+        await updateDoc(doc(db, 'lotoRecords', record.id), {
+          status: 'released',
+          releasedByUid: authUser.uid,
+          releasedByName: userProfile.displayName.slice(0, 120),
+          releaseNotes: (releaseNotes.trim() || 'Isolasi aman diverifikasi & kunci dilepas.').slice(0, 400),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (restoreOperational) {
+          await updateDoc(doc(db, 'machines', record.machineId), {
+            status: 'operational',
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await writeAuditLog(
+          'LOTO_RELEASE',
+          'lotoRecords',
+          record.id,
+          `Lepas LOTO ${record.tagNumber} pada ${record.machineCode}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `lotoRecords/${record.id}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const createShiftHandover = useCallback(
+    async (input: {
+      shiftDate: string;
+      shiftName: ShiftName;
+      division: string;
+      summary: string;
+      openIssues: string;
+      nextShiftAction: string;
+    }) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      const safeSummary = input.summary.trim().slice(0, 2000);
+      if (safeSummary.length < 3) {
+        setActionError('Ringkasan serah terima shift minimal 3 karakter.');
+        return;
+      }
+
+      try {
+        const refDoc = await addDoc(collection(db, 'shiftHandovers'), {
+          shiftDate: input.shiftDate.slice(0, 20),
+          shiftName: input.shiftName,
+          division: (input.division.trim().length >= 2 ? input.division.trim() : 'Divisi Umum').slice(0, 80),
+          outgoingUid: authUser.uid,
+          outgoingName: userProfile.displayName.slice(0, 120),
+          summary: safeSummary,
+          openIssues: input.openIssues.trim().slice(0, 1000),
+          nextShiftAction: input.nextShiftAction.trim().slice(0, 1000),
+          status: 'open',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await writeAuditLog(
+          'CREATE_SHIFT_HANDOVER',
+          'shiftHandovers',
+          refDoc.id,
+          `Serah terima ${input.shiftName} (${input.shiftDate}) - ${input.division}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.CREATE, 'shiftHandovers');
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updateShiftHandover = useCallback(
+    async (
+      handover: ShiftHandover,
+      updates: {
+        shiftDate?: string;
+        shiftName?: ShiftName;
+        division?: string;
+        summary?: string;
+        openIssues?: string;
+        nextShiftAction?: string;
+      }
+    ) => {
+      if (!authUser) return;
+      setActionError(null);
+      try {
+        const payload: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+        if (updates.shiftDate !== undefined) payload.shiftDate = updates.shiftDate.slice(0, 20);
+        if (updates.shiftName !== undefined) payload.shiftName = updates.shiftName;
+        if (updates.division !== undefined) {
+          payload.division = (updates.division.trim().length >= 2 ? updates.division.trim() : 'Divisi Umum').slice(0, 80);
+        }
+        if (updates.summary !== undefined) payload.summary = updates.summary.trim().slice(0, 2000);
+        if (updates.openIssues !== undefined) payload.openIssues = updates.openIssues.trim().slice(0, 1000);
+        if (updates.nextShiftAction !== undefined) payload.nextShiftAction = updates.nextShiftAction.trim().slice(0, 1000);
+
+        await updateDoc(doc(db, 'shiftHandovers', handover.id), payload);
+        await writeAuditLog(
+          'UPDATE_SHIFT_HANDOVER',
+          'shiftHandovers',
+          handover.id,
+          `Memperbarui catatan ${handover.shiftName} (${handover.shiftDate})`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `shiftHandovers/${handover.id}`);
+      }
+    },
+    [authUser, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const acknowledgeShiftHandover = useCallback(
+    async (handover: ShiftHandover) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      try {
+        await updateDoc(doc(db, 'shiftHandovers', handover.id), {
+          status: 'acknowledged',
+          acknowledgedByUid: authUser.uid,
+          acknowledgedByName: userProfile.displayName.slice(0, 120),
+          updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(
+          'ACK_SHIFT_HANDOVER',
+          'shiftHandovers',
+          handover.id,
+          `${userProfile.displayName} menerima serah terima ${handover.shiftName}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `shiftHandovers/${handover.id}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const createPurchaseRequest = useCallback(
+    async (input: {
+      part: SparePart;
+      requestedQty: number;
+      urgency: 'normal' | 'urgent';
+      notes?: string;
+    }) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      const qty = Math.max(1, Math.min(100000, Math.round(Number(input.requestedQty) || 1)));
+      try {
+        const refDoc = await addDoc(collection(db, 'purchaseRequests'), {
+          partId: input.part.id,
+          partNumber: input.part.partNumber.slice(0, 40),
+          partName: input.part.name.slice(0, 120),
+          requestedQty: qty,
+          estimatedUnitPrice: Math.max(0, Math.round(input.part.unitPrice || 0)),
+          urgency: input.urgency,
+          status: 'pending',
+          notes: (input.notes || '').trim().slice(0, 400),
+          requestedByUid: authUser.uid,
+          requestedByName: userProfile.displayName.slice(0, 120),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await writeAuditLog(
+          'CREATE_PR',
+          'purchaseRequests',
+          refDoc.id,
+          `Pengajuan beli ${qty} ${input.part.unit} ${input.part.partNumber} (${input.part.name})`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.CREATE, 'purchaseRequests');
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updatePurchaseRequest = useCallback(
+    async (
+      req: PurchaseRequest,
+      updates: {
+        requestedQty?: number;
+        estimatedUnitPrice?: number;
+        urgency?: 'normal' | 'urgent';
+        notes?: string;
+      }
+    ) => {
+      if (!authUser) return;
+      setActionError(null);
+      try {
+        const payload: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+        if (updates.requestedQty !== undefined) {
+          payload.requestedQty = Math.max(1, Math.min(100000, Math.round(updates.requestedQty)));
+        }
+        if (updates.estimatedUnitPrice !== undefined) {
+          payload.estimatedUnitPrice = Math.max(0, Math.min(1000000000, Math.round(updates.estimatedUnitPrice)));
+        }
+        if (updates.urgency !== undefined) payload.urgency = updates.urgency;
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 400);
+
+        await updateDoc(doc(db, 'purchaseRequests', req.id), payload);
+        await writeAuditLog(
+          'UPDATE_PR',
+          'purchaseRequests',
+          req.id,
+          `Memperbarui PR ${req.partNumber}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `purchaseRequests/${req.id}`);
+      }
+    },
+    [authUser, writeAuditLog, reportFirestoreFailure]
+  );
+
+  const updatePurchaseRequestStatus = useCallback(
+    async (req: PurchaseRequest, nextStatus: PurchaseRequestStatus, notes?: string) => {
+      if (!authUser || !userProfile) return;
+      setActionError(null);
+      try {
+        const isManagerOrAdmin = userProfile.role === 'admin' || userProfile.role === 'manager';
+        const payload: Record<string, unknown> = {
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        };
+        if (notes !== undefined) {
+          payload.notes = notes.trim().slice(0, 400);
+        }
+        if (isManagerOrAdmin && (nextStatus === 'approved' || nextStatus === 'ordered' || nextStatus === 'rejected')) {
+          payload.approvedByName = userProfile.displayName.slice(0, 120);
+        }
+
+        await updateDoc(doc(db, 'purchaseRequests', req.id), payload);
+
+        if (nextStatus === 'received' && req.status !== 'received') {
+          const targetPart = sparePartsRef.current.find((p) => p.id === req.partId);
+          if (targetPart) {
+            const nextStock = Math.min(1000000, targetPart.stock + req.requestedQty);
+            await updateDoc(doc(db, 'spareParts', targetPart.id), {
+              stock: nextStock,
+              updatedBy: authUser.uid,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        await writeAuditLog(
+          'UPDATE_PR_STATUS',
+          'purchaseRequests',
+          req.id,
+          `Status PR ${req.partNumber} (${req.requestedQty} unit) diubah ke ${nextStatus}`
+        );
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `purchaseRequests/${req.id}`);
+      }
+    },
+    [authUser, userProfile, writeAuditLog, reportFirestoreFailure]
+  );
+
   const deleteRecord = useCallback(
     async (
       colName:
@@ -1746,7 +2830,10 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
         | 'serviceSchedules'
         | 'spareParts'
         | 'alerts'
-        | 'machineHistories',
+        | 'machineHistories'
+        | 'lotoRecords'
+        | 'shiftHandovers'
+        | 'purchaseRequests',
       docId: string
     ) => {
       setActionError(null);
@@ -1783,6 +2870,9 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     alerts,
     auditLogs,
     teamUsers,
+    lotoRecords,
+    shiftHandovers,
+    purchaseRequests,
     loginWithGoogle,
     logout,
     seedInitialFacilityData,
@@ -1790,18 +2880,34 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
     updateMachinePhoto,
     updateMachineDivision,
     updateMachineStatus,
+    updateMachineDetails,
     recordIoTSnapshot,
+    ingestExternalTelemetry,
     submitDamageReport,
     updateReportStatus,
     updateReportPhoto,
+    updateDamageReport,
     addServiceSchedule,
     updateScheduleStatus,
+    updateServiceSchedule,
     addSparePart,
     adjustSparePartStock,
+    updateSparePart,
     acknowledgeAlert,
+    updateAlert,
     updateUserAccess,
+    updateOwnProfile,
     addMachineHistory,
     updateMachineHistory,
+    createLotoRecord,
+    updateLotoRecord,
+    releaseLotoRecord,
+    createShiftHandover,
+    updateShiftHandover,
+    acknowledgeShiftHandover,
+    createPurchaseRequest,
+    updatePurchaseRequest,
+    updatePurchaseRequestStatus,
     deleteRecord,
   };
 }

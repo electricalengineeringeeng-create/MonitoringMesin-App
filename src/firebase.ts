@@ -135,7 +135,7 @@ export async function testConnection(): Promise<boolean> {
 }
 
 export async function uploadPhotoToStorage(
-  folder: 'machine-photos' | 'damage-photos' | 'history-photos',
+  folder: 'machine-photos' | 'damage-photos' | 'history-photos' | 'loto-photos',
   machineId: string,
   uid: string,
   compressedDataUrl: string
