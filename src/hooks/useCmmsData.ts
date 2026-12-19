@@ -65,7 +65,11 @@ import {
   getAllDivisionPassphrases,
   getDivisionPassphrase,
 } from '../utils/crypto';
-import { getEscalationSettings, triggerEmergencyPush } from '../utils/notifications';
+import {
+  getEscalationSettings,
+  triggerEmergencyPush,
+  triggerTelegramAutoAlert,
+} from '../utils/notifications';
 
 const MACHINE_PHOTOS = MACHINE_PHOTO_PRESETS.map((p) => p.url);
 
@@ -1279,6 +1283,18 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
             updatedAt: serverTimestamp(),
           });
 
+          triggerTelegramAutoAlert({
+            title: 'ANOMALI IoT KRITIS',
+            severity: 'emergency',
+            message: `Suhu ${temp}°C · Vibrasi ${vib} mm/s · Tekanan ${pres} Bar · ${rpm} RPM · Health ${healthScore}%.`,
+            meta: {
+              machineCode: machine.code,
+              machineName: machine.name,
+              eventType: 'Sensor IoT',
+              actorName: userProfileRef.current?.displayName || 'Sistem IoT',
+            },
+          });
+
           if (machine.status !== 'critical') {
             const actorName = (userProfileRef.current?.displayName || 'Sistem IoT').slice(0, 120);
             await addDoc(collection(db, 'machineHistories'), {
@@ -1389,6 +1405,18 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+
+          triggerTelegramAutoAlert({
+            title: `ANOMALI IoT (${sourceLabel})`,
+            severity: 'emergency',
+            message: `Suhu ${temp}°C · Vibrasi ${vib} mm/s · Tekanan ${pres} Bar · ${rpm} RPM · Health ${healthScore}%.`,
+            meta: {
+              machineCode: machine.code,
+              machineName: machine.name,
+              eventType: sourceLabel,
+              actorName: userProfileRef.current?.displayName || 'Gateway IoT',
+            },
+          });
         }
       } catch (err) {
         reportFirestoreFailure(err, OperationType.UPDATE, `machines/${machine.id}`);
@@ -1455,6 +1483,21 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
             createdBy: authUser.uid,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
+          });
+
+          triggerTelegramAutoAlert({
+            title:
+              input.severity === 'critical'
+                ? 'LAPORAN KERUSAKAN KRITIS'
+                : 'Laporan Kerusakan Prioritas Tinggi',
+            severity: input.severity === 'critical' ? 'emergency' : 'warning',
+            message: safeTitle,
+            meta: {
+              machineCode: input.machine.code,
+              machineName: input.machine.name,
+              eventType: `Kerusakan (${input.severity.toUpperCase()})`,
+              actorName: userProfile.displayName,
+            },
           });
         }
 
@@ -2504,6 +2547,18 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
           refDoc.id,
           `Pasang LOTO ${safeTag} pada ${input.machine.code} (${safeIso})`
         );
+
+        triggerTelegramAutoAlert({
+          title: `LOTO AKTIF — ${safeTag}`,
+          severity: 'warning',
+          message: `Titik isolasi: ${safeIso}\nBahaya: ${input.hazardType.toUpperCase()}\nAlasan: ${safeReason}\nJANGAN nyalakan mesin sampai tag LOTO dilepas.`,
+          meta: {
+            machineCode: input.machine.code,
+            machineName: input.machine.name,
+            eventType: 'Lockout / Tagout (Pasang)',
+            actorName: userProfile.displayName,
+          },
+        });
       } catch (err) {
         reportFirestoreFailure(err, OperationType.CREATE, 'lotoRecords');
       }
@@ -2583,6 +2638,18 @@ export function useCmmsData(e2eePassphrase: string, e2eeRevision = 0) {
           record.id,
           `Lepas LOTO ${record.tagNumber} pada ${record.machineCode}`
         );
+
+        triggerTelegramAutoAlert({
+          title: `LOTO DILEPAS — ${record.tagNumber}`,
+          severity: 'info',
+          message: `Catatan pelepasan: ${releaseNotes.trim() || 'Isolasi aman diverifikasi & kunci dilepas.'}${restoreOperational ? '\nStatus mesin dikembalikan ke Operasional.' : ''}`,
+          meta: {
+            machineCode: record.machineCode,
+            machineName: record.machineName,
+            eventType: 'Lockout / Tagout (Lepas)',
+            actorName: userProfile.displayName,
+          },
+        });
       } catch (err) {
         reportFirestoreFailure(err, OperationType.UPDATE, `lotoRecords/${record.id}`);
       }

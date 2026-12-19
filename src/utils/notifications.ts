@@ -1,11 +1,15 @@
+import { auth } from '../firebase';
 import type { EscalationSettings } from '../types/cmms';
 
 const ESCALATION_STORAGE_KEY = 'mm_escalation_settings';
+export const TELEGRAM_CHAT_ID_REGEX = /^(?:-?\d{5,20}|@[a-zA-Z0-9_]{5,32})$/;
 
 const DEFAULT_ESCALATION_SETTINGS: EscalationSettings = {
   whatsappNumber: '',
   escalationEmail: '',
   autoNotifyCritical: true,
+  telegramChatId: '',
+  autoNotifyTelegram: true,
 };
 
 export function getEscalationSettings(): EscalationSettings {
@@ -19,6 +23,9 @@ export function getEscalationSettings(): EscalationSettings {
       escalationEmail: typeof parsed.escalationEmail === 'string' ? parsed.escalationEmail : '',
       autoNotifyCritical:
         typeof parsed.autoNotifyCritical === 'boolean' ? parsed.autoNotifyCritical : true,
+      telegramChatId: typeof parsed.telegramChatId === 'string' ? parsed.telegramChatId : '',
+      autoNotifyTelegram:
+        typeof parsed.autoNotifyTelegram === 'boolean' ? parsed.autoNotifyTelegram : true,
     };
   } catch {
     return DEFAULT_ESCALATION_SETTINGS;
@@ -108,6 +115,124 @@ export function triggerEmergencyPush(title: string, body: string): void {
     }
   }
   playAlertTone();
+}
+
+export function isValidTelegramChatId(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return TELEGRAM_CHAT_ID_REGEX.test(trimmed);
+}
+
+export interface TelegramStatusResponse {
+  configured: boolean;
+  defaultChatIdConfigured: boolean;
+  error?: string;
+}
+
+export interface TelegramNotificationPayload {
+  title?: string;
+  message: string;
+  severity?: 'warning' | 'emergency' | 'info' | 'test';
+  chatId?: string;
+  meta?: {
+    machineName?: string;
+    machineCode?: string;
+    eventType?: string;
+    actorName?: string;
+  };
+}
+
+export async function getTelegramStatus(): Promise<TelegramStatusResponse> {
+  try {
+    const user = auth.currentUser;
+    if (!user) {
+      return { configured: false, defaultChatIdConfigured: false, error: 'Belum login.' };
+    }
+    const token = await user.getIdToken();
+    const res = await fetch('/api/telegram/status', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      return {
+        configured: false,
+        defaultChatIdConfigured: false,
+        error: 'Layanan server Telegram tidak merespons.',
+      };
+    }
+    const data = (await res.json()) as { configured?: boolean; defaultChatIdConfigured?: boolean };
+    return {
+      configured: Boolean(data.configured),
+      defaultChatIdConfigured: Boolean(data.defaultChatIdConfigured),
+    };
+  } catch {
+    return {
+      configured: false,
+      defaultChatIdConfigured: false,
+      error: 'Tidak dapat terhubung ke server Telegram.',
+    };
+  }
+}
+
+export async function sendTelegramNotification(
+  payload: TelegramNotificationPayload
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, error: 'Silakan login terlebih dahulu untuk mengirim notifikasi Telegram.' };
+    }
+    const token = await user.getIdToken();
+    const saved = getEscalationSettings();
+    const resolvedChatId = (payload.chatId ?? saved.telegramChatId ?? '').trim();
+
+    if (resolvedChatId && !TELEGRAM_CHAT_ID_REGEX.test(resolvedChatId)) {
+      return {
+        ok: false,
+        error: 'Format Chat ID Telegram tidak valid. Gunakan angka (mis. -1001234567890) atau @username.',
+      };
+    }
+
+    const res = await fetch('/api/telegram/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        title: payload.title,
+        message: payload.message,
+        severity: payload.severity || 'info',
+        chatId: resolvedChatId || undefined,
+        meta: payload.meta,
+      }),
+    });
+
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || 'Gagal mengirim pesan ke Telegram.',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Koneksi ke server Telegram gagal. Periksa jaringan Anda.',
+    };
+  }
+}
+
+export function triggerTelegramAutoAlert(payload: TelegramNotificationPayload): void {
+  const settings = getEscalationSettings();
+  if (settings.autoNotifyTelegram === false) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  void sendTelegramNotification(payload).then((result) => {
+    if (!result.ok && result.error) {
+      console.warn('Telegram auto-notification skipped:', result.error);
+    }
+  });
 }
 
 function playAlertTone(): void {

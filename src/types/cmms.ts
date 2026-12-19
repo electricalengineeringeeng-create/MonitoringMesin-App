@@ -294,6 +294,8 @@ export interface EscalationSettings {
   whatsappNumber: string;
   escalationEmail: string;
   autoNotifyCritical: boolean;
+  telegramChatId?: string;
+  autoNotifyTelegram?: boolean;
 }
 
 export interface AuditLog {

@@ -27,6 +27,7 @@ import {
   Pencil,
   Radio,
   RefreshCw,
+  Send,
   ShieldCheck,
   TrendingUp,
   Wrench,
@@ -53,6 +54,7 @@ import {
   buildEmailAlertHref,
   buildWhatsAppAlertHref,
   getEscalationSettings,
+  sendTelegramNotification,
 } from '../utils/notifications';
 
 interface DashboardOverviewProps {
@@ -114,6 +116,8 @@ export function DashboardOverview({
   const [editAlertMessage, setEditAlertMessage] = useState('');
   const [editAlertAck, setEditAlertAck] = useState(false);
   const [savingAlert, setSavingAlert] = useState(false);
+  const [sendingTgId, setSendingTgId] = useState<string | null>(null);
+  const [tgFeedback, setTgFeedback] = useState<Record<string, { type: 'ok' | 'error'; text: string }>>({});
 
   const isManager = role === 'manager';
   const canManage = role === 'admin' || role === 'manager';
@@ -503,6 +507,44 @@ export function DashboardOverview({
                       <MessageCircle className="w-3.5 h-3.5" />
                       WhatsApp
                     </a>
+                    <button
+                      type="button"
+                      disabled={sendingTgId === alertItem.id}
+                      onClick={async () => {
+                        setSendingTgId(alertItem.id);
+                        try {
+                          const res = await sendTelegramNotification({
+                            title:
+                              alertItem.severity === 'emergency'
+                                ? 'DARURAT MonitoringMesin'
+                                : 'Peringatan MonitoringMesin',
+                            severity: alertItem.severity,
+                            message: alertItem.message,
+                            meta: {
+                              machineName: alertItem.machineName,
+                              eventType: 'Peringatan Dasbor',
+                            },
+                          });
+                          setTgFeedback((prev) => ({
+                            ...prev,
+                            [alertItem.id]: res.ok
+                              ? { type: 'ok', text: 'Terkirim' }
+                              : { type: 'error', text: res.error || 'Gagal kirim' },
+                          }));
+                        } finally {
+                          setSendingTgId(null);
+                        }
+                      }}
+                      title={tgFeedback[alertItem.id]?.text || 'Kirim peringatan ini ke Telegram'}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-500 hover:brightness-95 disabled:opacity-60 text-white text-xs font-medium whitespace-nowrap transition-all"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {sendingTgId === alertItem.id
+                        ? 'Mengirim...'
+                        : tgFeedback[alertItem.id]?.type === 'ok'
+                          ? 'Terkirim ke TG'
+                          : 'Telegram'}
+                    </button>
                     <a
                       href={mailHref}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg surface-glass border border-slate-200/80 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:brightness-95 transition-all whitespace-nowrap"
@@ -510,6 +552,11 @@ export function DashboardOverview({
                       <Mail className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                       Email
                     </a>
+                    {tgFeedback[alertItem.id]?.type === 'error' && (
+                      <span className="text-[11px] text-rose-700 dark:text-rose-300 font-medium">
+                        {tgFeedback[alertItem.id].text}
+                      </span>
+                    )}
                     {canManage && onUpdateAlert && (
                       <button
                         type="button"

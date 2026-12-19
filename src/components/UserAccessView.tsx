@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   Check,
@@ -25,7 +25,10 @@ import {
 } from '../types/cmms';
 import {
   getEscalationSettings,
+  getTelegramStatus,
+  isValidTelegramChatId,
   saveEscalationSettings,
+  sendTelegramNotification,
   triggerEmergencyPush,
 } from '../utils/notifications';
 
@@ -134,7 +137,34 @@ export function UserAccessView({
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [escalation, setEscalation] = useState<EscalationSettings>(() => getEscalationSettings());
   const [escalationSaved, setEscalationSaved] = useState(false);
+  const [escalationError, setEscalationError] = useState<string | null>(null);
   const [pushTestStatus, setPushTestStatus] = useState<string | null>(null);
+  const [telegramStatus, setTelegramStatus] = useState<{
+    loaded: boolean;
+    configured: boolean;
+    defaultChatIdConfigured: boolean;
+  }>({ loaded: false, configured: false, defaultChatIdConfigured: false });
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [telegramFeedback, setTelegramFeedback] = useState<{
+    type: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getTelegramStatus().then((res) => {
+      if (active) {
+        setTelegramStatus({
+          loaded: true,
+          configured: res.configured,
+          defaultChatIdConfigured: res.defaultChatIdConfigured,
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser.uid]);
 
   // Own Profile Edit Modal State
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -153,7 +183,19 @@ export function UserAccessView({
 
   const handleSaveEscalation = (e: React.FormEvent) => {
     e.preventDefault();
-    saveEscalationSettings(escalation);
+    const chatId = (escalation.telegramChatId || '').trim();
+    if (chatId && !isValidTelegramChatId(chatId)) {
+      setEscalationError(
+        'Format Chat ID Telegram tidak valid. Gunakan angka (mis. -1001234567890) atau @username.'
+      );
+      return;
+    }
+    setEscalationError(null);
+    saveEscalationSettings({
+      ...escalation,
+      telegramChatId: chatId,
+      autoNotifyTelegram: escalation.autoNotifyTelegram !== false,
+    });
     setEscalationSaved(true);
     window.setTimeout(() => setEscalationSaved(false), 2500);
   };
@@ -168,6 +210,37 @@ export function UserAccessView({
     );
     setPushTestStatus('Uji notifikasi & alarm audio telah dikirim ke perangkat ini.');
     window.setTimeout(() => setPushTestStatus(null), 4000);
+  };
+
+  const handleTestTelegram = async () => {
+    setTestingTelegram(true);
+    setTelegramFeedback(null);
+    try {
+      const result = await sendTelegramNotification({
+        title: 'Uji Notifikasi Telegram',
+        severity: 'test',
+        chatId: (escalation.telegramChatId || '').trim() || undefined,
+        message:
+          'Integrasi notifikasi darurat MonitoringMesin ke Telegram berfungsi normal.',
+        meta: {
+          eventType: 'Pengujian Sistem',
+          actorName: currentUser.displayName,
+        },
+      });
+      if (result.ok) {
+        setTelegramFeedback({
+          type: 'ok',
+          text: 'Pesan uji berhasil dikirim ke Telegram.',
+        });
+      } else {
+        setTelegramFeedback({
+          type: 'error',
+          text: result.error || 'Gagal mengirim pesan uji ke Telegram.',
+        });
+      }
+    } finally {
+      setTestingTelegram(false);
+    }
   };
 
   const roleCounts = useMemo(() => {
@@ -440,30 +513,41 @@ export function UserAccessView({
             </button>
           </div>
 
-          {/* Notification Escalation Settings (PWA Push, WhatsApp & Email) */}
+          {/* Notification Escalation Settings (PWA Push, WhatsApp, Email & Telegram) */}
           <div className="p-5 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/50 surface-glass bg-gradient-to-br from-indigo-50/60 via-white/80 to-cyan-50/60 dark:from-indigo-950/35 dark:via-slate-900/80 dark:to-cyan-950/25 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-white flex items-center justify-center shrink-0">
                     <BellRing className="w-4 h-4" />
                   </span>
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Eskalasi Notifikasi Darurat (Push PWA, WhatsApp & Email)
+                    Eskalasi Notifikasi Darurat (Push PWA, WhatsApp, Email & Telegram)
                   </h2>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                  Atur nomor WhatsApp PIC dan email eskalasi untuk peringatan kondisi mesin kritis di Dasbor Analitik.
+                  Atur nomor WhatsApp PIC, email eskalasi, serta Chat ID Telegram untuk peringatan mesin kritis, kerusakan prioritas tinggi, dan status LOTO.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleTestPush}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-gradient-to-r from-indigo-50/90 to-sky-50/90 dark:from-indigo-950/50 dark:to-sky-950/40 hover:brightness-95 text-xs font-semibold text-indigo-700 dark:text-indigo-300 transition-all shrink-0"
-              >
-                <Send className="w-3.5 h-3.5" />
-                Uji Push & Alarm
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={testingTelegram}
+                  onClick={handleTestTelegram}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-sky-200/80 dark:border-sky-800/70 bg-gradient-to-r from-sky-50/90 to-cyan-50/90 dark:from-sky-950/50 dark:to-cyan-950/40 hover:brightness-95 disabled:opacity-60 text-xs font-semibold text-sky-700 dark:text-sky-300 transition-all shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {testingTelegram ? 'Mengirim...' : 'Uji Kirim Telegram'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestPush}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-gradient-to-r from-indigo-50/90 to-sky-50/90 dark:from-indigo-950/50 dark:to-sky-950/40 hover:brightness-95 text-xs font-semibold text-indigo-700 dark:text-indigo-300 transition-all shrink-0"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  Uji Push & Alarm
+                </button>
+              </div>
             </div>
 
             {pushTestStatus && (
@@ -472,57 +556,127 @@ export function UserAccessView({
               </p>
             )}
 
-            <form onSubmit={handleSaveEscalation} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-              <div className="md:col-span-4">
-                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                  Nomor WhatsApp PIC Eskalasi
-                </label>
-                <input
-                  type="tel"
-                  value={escalation.whatsappNumber}
-                  onChange={(e) =>
-                    setEscalation((prev) => ({ ...prev, whatsappNumber: e.target.value }))
-                  }
-                  placeholder="Contoh: 081234567890 atau 62812..."
-                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm"
-                />
-              </div>
+            {telegramFeedback && (
+              <p
+                className={`text-xs px-3 py-2 rounded-xl border ${
+                  telegramFeedback.type === 'ok'
+                    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60'
+                    : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60'
+                }`}
+              >
+                {telegramFeedback.text}
+              </p>
+            )}
 
-              <div className="md:col-span-5">
-                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  <Mail className="w-3.5 h-3.5 text-indigo-600" />
-                  Email Eskalasi Tim Maintenance
-                </label>
-                <input
-                  type="email"
-                  value={escalation.escalationEmail}
-                  onChange={(e) =>
-                    setEscalation((prev) => ({ ...prev, escalationEmail: e.target.value }))
-                  }
-                  placeholder="Contoh: maintenance@pabrik.co.id"
-                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm"
-                />
-              </div>
+            {escalationError && (
+              <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 px-3 py-2 rounded-xl">
+                {escalationError}
+              </p>
+            )}
 
-              <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-3">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <form onSubmit={handleSaveEscalation} className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                    Nomor WhatsApp PIC Eskalasi
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={escalation.autoNotifyCritical}
+                    type="tel"
+                    value={escalation.whatsappNumber}
                     onChange={(e) =>
-                      setEscalation((prev) => ({
-                        ...prev,
-                        autoNotifyCritical: e.target.checked,
-                      }))
+                      setEscalation((prev) => ({ ...prev, whatsappNumber: e.target.value }))
                     }
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    placeholder="Contoh: 081234567890 atau 62812..."
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm"
                   />
-                  Auto Push Kritis
-                </label>
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                    Email Eskalasi Tim Maintenance
+                  </label>
+                  <input
+                    type="email"
+                    value={escalation.escalationEmail}
+                    onChange={(e) =>
+                      setEscalation((prev) => ({ ...prev, escalationEmail: e.target.value }))
+                    }
+                    placeholder="Contoh: maintenance@pabrik.co.id"
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <Send className="w-3.5 h-3.5 text-sky-600" />
+                    Telegram Chat ID (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={escalation.telegramChatId || ''}
+                    onChange={(e) =>
+                      setEscalation((prev) => ({ ...prev, telegramChatId: e.target.value }))
+                    }
+                    placeholder="Mis. -1001234567890 atau @grup_pabrik"
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/80 text-xs sm:text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600 dark:text-slate-300">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={escalation.autoNotifyCritical}
+                      onChange={(e) =>
+                        setEscalation((prev) => ({
+                          ...prev,
+                          autoNotifyCritical: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    Auto Push Kritis
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={escalation.autoNotifyTelegram !== false}
+                      onChange={(e) =>
+                        setEscalation((prev) => ({
+                          ...prev,
+                          autoNotifyTelegram: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                    />
+                    Auto Kirim Telegram
+                  </label>
+
+                  {telegramStatus.loaded && (
+                    <span
+                      className={`text-[11px] font-medium ${
+                        telegramStatus.configured
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {telegramStatus.configured
+                        ? telegramStatus.defaultChatIdConfigured
+                          ? 'Bot Telegram server aktif (default Chat ID siap)'
+                          : 'Bot Telegram server aktif (isi Chat ID tujuan di atas)'
+                        : 'Token bot Telegram belum diisi di environment server'}
+                    </span>
+                  )}
+                </div>
+
                 <button
                   type="submit"
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl grad-btn-primary text-white text-xs font-semibold shrink-0"
+                  className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl grad-btn-primary text-white text-xs font-semibold shrink-0"
                 >
                   {escalationSaved ? (
                     <>
